@@ -1,7 +1,9 @@
 package com.example.internet_freiheit.domain.repository
 
+import com.example.internet_freiheit.domain.model.AuthenticatorSetup
 import com.example.internet_freiheit.domain.model.PinVerificationResult
 import com.example.internet_freiheit.domain.model.RecoveryCode
+import com.example.internet_freiheit.domain.model.ReleaseMethod
 import kotlinx.coroutines.flow.Flow
 
 interface ParentAuthRepository {
@@ -24,13 +26,24 @@ interface ParentAuthRepository {
     /** Replaces the PIN after a successful authorization and returns a fresh recovery code. */
     suspend fun completePinReset(newPin: String): RecoveryCode
 
-    fun observeReleasePinConfigured(): Flow<Boolean>
+    fun observeReleaseMethod(): Flow<ReleaseMethod>
 
-    /** Sets or replaces the release PIN; returns false if it equals the parent PIN. */
+    /** Sets or replaces the release PIN (dropping an authenticator); returns false if it equals the parent PIN. */
     suspend fun setReleasePin(pin: String): Boolean
 
-    suspend fun removeReleasePin()
+    /** A new, not yet stored authenticator secret. */
+    fun createReleaseAuthenticator(): AuthenticatorSetup
 
+    /**
+     * Stores [setup] as release method (dropping a release PIN) once [code] proves the authenticator
+     * app was set up correctly; returns false if the code is wrong.
+     */
+    suspend fun enableReleaseAuthenticator(setup: AuthenticatorSetup, code: String): Boolean
+
+    /** Removes the release PIN and the authenticator. */
+    suspend fun removeRelease()
+
+    /** Checks a release PIN or authenticator code, whichever is configured. */
     suspend fun verifyReleasePin(pin: String): PinVerificationResult
 
     /** Remaining lockout of the release PIN in milliseconds, 0 if none is active. */

@@ -31,4 +31,6 @@ data class AppRuleEntity(
     val internetBlocked: Boolean,
     @ColumnInfo(name = "updated_at")
     val updatedAtMillis: Long,
+    @ColumnInfo(name = "weekend_daily_limit_minutes")
+    val weekendDailyLimitMinutes: Int? = null,
 )

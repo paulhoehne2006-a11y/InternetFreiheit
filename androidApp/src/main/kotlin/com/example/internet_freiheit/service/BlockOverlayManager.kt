@@ -66,6 +66,7 @@ class BlockOverlayManager @Inject constructor(
     private val screenState: ScreenStateMonitor,
     observeReleasePinConfigured: ObserveReleasePinConfiguredUseCase,
     private val redeemSpecialAllowance: RedeemSpecialAllowanceUseCase,
+    private val lockWarning: LockWarningNotifier,
 ) : BlockOverlayActions {
 
     private val errorHandler = CoroutineExceptionHandler { _, e -> Log.w(TAG, "Overlay task failed", e) }
@@ -80,6 +81,9 @@ class BlockOverlayManager @Inject constructor(
     private var foregroundPackage: String? = null
     private var evaluationJob: Job? = null
     private var pinScope: CoroutineScope? = null
+
+    /** App and minute of the lock the child was last warned about, so each lock is announced once. */
+    private var lastWarning: Pair<String, Long>? = null
 
     private val _accessibilityConnected = MutableStateFlow(false)
 
@@ -165,15 +169,36 @@ class BlockOverlayManager @Inject constructor(
             while (foregroundPackage == packageName && screenState.interactive.value) {
                 val result = evaluateAppAccess(packageName)
                 if (foregroundPackage != packageName || !screenState.interactive.value) return@launch
+                var next = result.recheckInMillis
                 if (result.decision is AccessDecision.Blocked) {
+                    lockWarning.cancel()
                     showBlocked(result)
                 } else {
                     recentBlocks.remove(packageName)
                     if (state.value?.target == BlockTarget.App(packageName)) hide()
+                    if (next <= WARNING_LEAD_MILLIS + RECHECK_SLACK_MILLIS) {
+                        warnIfLockAhead(result, next)
+                    } else {
+                        // Wake up once more shortly before the change to warn the child in time.
+                        next -= WARNING_LEAD_MILLIS
+                    }
                 }
-                delay(result.recheckInMillis.coerceIn(MIN_RECHECK_MILLIS, MAX_RECHECK_MILLIS) + RECHECK_SLACK_MILLIS)
+                delay(next.coerceIn(MIN_RECHECK_MILLIS, MAX_RECHECK_MILLIS) + RECHECK_SLACK_MILLIS)
             }
         }
+    }
+
+    /** Notifies the child if [result]'s app will be locked when its decision changes in [inMillis]. */
+    private suspend fun warnIfLockAhead(result: AppAccessResult, inMillis: Long) {
+        if (inMillis < MIN_WARNING_MILLIS) return
+        val lockAt = (clock.currentTimeMillis() + inMillis) / MINUTE_MILLIS
+        val key = result.packageName to lockAt
+        if (key == lastWarning) return
+        val upcoming = evaluateAppAccess.preview(result.packageName, inMillis + RECHECK_SLACK_MILLIS) as? AccessDecision.Blocked ?: return
+        if (foregroundPackage != result.packageName) return
+        lastWarning = key
+        val minutes = ((inMillis + MINUTE_MILLIS - 1) / MINUTE_MILLIS).toInt()
+        lockWarning.warn(result.app?.label ?: result.packageName, minutes, upcoming.reason, timeoutMillis = inMillis)
     }
 
     private fun showBlocked(result: AppAccessResult) {
@@ -393,6 +418,7 @@ class BlockOverlayManager @Inject constructor(
             is BlockReason.LearningMode -> reason.remainingMillis
             is BlockReason.Bedtime -> reason.remainingMillis
             is BlockReason.Punishment -> reason.remainingMillis
+            is BlockReason.ScreenBreak -> reason.remainingMillis
             else -> null
         } ?: return null
         return formatClockTime(clock.currentTimeMillis() + remaining)
@@ -409,5 +435,12 @@ class BlockOverlayManager @Inject constructor(
         /** Safety net for changes without an event, such as a manual clock or time zone change. */
         const val MAX_RECHECK_MILLIS = 15 * 60_000L
         const val RECHECK_SLACK_MILLIS = 500L
+
+        /** How long before a lock the child is warned. */
+        const val WARNING_LEAD_MILLIS = 5 * 60_000L
+
+        /** Below this a warning would only flash up right before the lock. */
+        const val MIN_WARNING_MILLIS = 30_000L
+        const val MINUTE_MILLIS = 60_000L
     }
 }

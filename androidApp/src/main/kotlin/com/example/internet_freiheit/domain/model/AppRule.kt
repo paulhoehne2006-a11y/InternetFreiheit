@@ -29,6 +29,7 @@ enum class AccessMode {
  * @property weekdayWindow allowed usage window Mon–Fri, evaluated for [AccessMode.TIME_WINDOW]; null = no usage on these days.
  * @property weekendWindow allowed usage window Sat–Sun, evaluated for [AccessMode.TIME_WINDOW]; null = no usage on these days.
  * @property dailyLimitMinutes maximum foreground minutes per day; null = unlimited. Ignored for [AccessMode.BLOCKED].
+ * @property weekendDailyLimitMinutes own limit for Saturday and Sunday; null = same as [dailyLimitMinutes].
  * @property alwaysAllowed whitelisted app that stays usable even during full lock modes.
  * @property internetBlocked app is cut off from the network by the local VPN sinkhole.
  */
@@ -42,13 +43,24 @@ data class AppRule(
     val alwaysAllowed: Boolean,
     val internetBlocked: Boolean,
     val updatedAtMillis: Long,
+    val weekendDailyLimitMinutes: Int? = null,
 ) {
     init {
         require(packageName.isNotBlank()) { "packageName must not be blank" }
         require(dailyLimitMinutes == null || dailyLimitMinutes in 0..TimeWindow.MINUTES_PER_DAY) {
             "dailyLimitMinutes out of range: $dailyLimitMinutes"
         }
+        require(weekendDailyLimitMinutes == null || weekendDailyLimitMinutes in 0..TimeWindow.MINUTES_PER_DAY) {
+            "weekendDailyLimitMinutes out of range: $weekendDailyLimitMinutes"
+        }
     }
+
+    /** Daily limit that applies on a weekday or weekend day; null = unlimited. */
+    fun dailyLimitFor(isWeekend: Boolean): Int? =
+        if (isWeekend) weekendDailyLimitMinutes ?: dailyLimitMinutes else dailyLimitMinutes
+
+    val hasDailyLimit: Boolean
+        get() = dailyLimitMinutes != null || weekendDailyLimitMinutes != null
 
     companion object {
         fun default(packageName: String, category: AppCategory, nowMillis: Long): AppRule = AppRule(

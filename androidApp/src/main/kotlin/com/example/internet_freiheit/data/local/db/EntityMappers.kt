@@ -4,6 +4,7 @@ import com.example.internet_freiheit.data.local.db.entity.AppRuleEntity
 import com.example.internet_freiheit.data.local.db.entity.QuickModeStateEntity
 import com.example.internet_freiheit.data.local.db.entity.TamperLogEntryEntity
 import com.example.internet_freiheit.data.local.db.entity.TaskCompletionEntity
+import com.example.internet_freiheit.data.local.db.entity.TaskDoneRequestEntity
 import com.example.internet_freiheit.data.local.db.entity.TaskEntity
 import com.example.internet_freiheit.domain.model.AppRule
 import com.example.internet_freiheit.domain.model.ChoreTask
@@ -11,6 +12,7 @@ import com.example.internet_freiheit.domain.model.MonotonicTimer
 import com.example.internet_freiheit.domain.model.QuickModeState
 import com.example.internet_freiheit.domain.model.TamperLogEntry
 import com.example.internet_freiheit.domain.model.TaskCompletion
+import com.example.internet_freiheit.domain.model.TaskDoneRequest
 import com.example.internet_freiheit.domain.model.TaskSchedule
 import com.example.internet_freiheit.domain.model.TimeWindow
 import java.time.DayOfWeek
@@ -29,6 +31,7 @@ fun AppRuleEntity.toDomain(): AppRule = AppRule(
     alwaysAllowed = alwaysAllowed,
     internetBlocked = internetBlocked,
     updatedAtMillis = updatedAtMillis,
+    weekendDailyLimitMinutes = weekendDailyLimitMinutes,
 )
 
 fun AppRule.toEntity(): AppRuleEntity = AppRuleEntity(
@@ -43,6 +46,7 @@ fun AppRule.toEntity(): AppRuleEntity = AppRuleEntity(
     alwaysAllowed = alwaysAllowed,
     internetBlocked = internetBlocked,
     updatedAtMillis = updatedAtMillis,
+    weekendDailyLimitMinutes = weekendDailyLimitMinutes,
 )
 
 fun QuickModeStateEntity.toDomain(): QuickModeState {
@@ -101,6 +105,7 @@ fun TaskEntity.toDomain(): ChoreTask = ChoreTask(
     schedule = onceEpochDay?.let { TaskSchedule.Once(LocalDate.ofEpochDay(it)) }
         ?: TaskSchedule.Weekly(DayOfWeek.entries.filterTo(HashSet()) { weekdayMask and (1 shl it.ordinal) != 0 }),
     createdAtMillis = createdAtMillis,
+    window = timeWindowOrNull(windowStartMinute, windowEndMinute)?.takeUnless { it.crossesMidnight },
 )
 
 fun ChoreTask.toEntity(): TaskEntity = TaskEntity(
@@ -111,6 +116,8 @@ fun ChoreTask.toEntity(): TaskEntity = TaskEntity(
     onceEpochDay = (schedule as? TaskSchedule.Once)?.date?.toEpochDay(),
     weekdayMask = (schedule as? TaskSchedule.Weekly)?.days?.fold(0) { mask, day -> mask or (1 shl day.ordinal) } ?: 0,
     createdAtMillis = createdAtMillis,
+    windowStartMinute = window?.startMinuteOfDay,
+    windowEndMinute = window?.endMinuteOfDay,
 )
 
 fun TaskCompletionEntity.toDomain(): TaskCompletion = TaskCompletion(
@@ -123,4 +130,16 @@ fun TaskCompletion.toEntity(): TaskCompletionEntity = TaskCompletionEntity(
     taskId = taskId,
     epochDay = date.toEpochDay(),
     confirmedAtMillis = confirmedAtMillis,
+)
+
+fun TaskDoneRequestEntity.toDomain(): TaskDoneRequest = TaskDoneRequest(
+    taskId = taskId,
+    date = LocalDate.ofEpochDay(epochDay),
+    requestedAtMillis = requestedAtMillis,
+)
+
+fun TaskDoneRequest.toEntity(): TaskDoneRequestEntity = TaskDoneRequestEntity(
+    taskId = taskId,
+    epochDay = date.toEpochDay(),
+    requestedAtMillis = requestedAtMillis,
 )

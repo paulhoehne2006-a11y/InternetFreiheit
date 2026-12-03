@@ -5,6 +5,7 @@ import com.example.internet_freiheit.data.local.db.toDomain
 import com.example.internet_freiheit.data.local.db.toEntity
 import com.example.internet_freiheit.domain.model.ChoreTask
 import com.example.internet_freiheit.domain.model.TaskCompletion
+import com.example.internet_freiheit.domain.model.TaskDoneRequest
 import com.example.internet_freiheit.domain.repository.TaskRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -35,8 +36,19 @@ class TaskRepositoryImpl @Inject constructor(
 
     override suspend fun undoConfirmation(taskId: Long, date: LocalDate) = dao.deleteCompletion(taskId, date.toEpochDay())
 
-    override suspend fun deleteHistoryBefore(today: LocalDate) {
-        dao.deleteCompletionsBefore(today.toEpochDay())
-        dao.deleteOneOffTasksBefore(today.toEpochDay())
+    override suspend fun getCompletionsSince(from: LocalDate): List<TaskCompletion> =
+        dao.getCompletionsSince(from.toEpochDay()).map { it.toDomain() }
+
+    override fun observeDoneRequests(): Flow<List<TaskDoneRequest>> =
+        dao.observeDoneRequests().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun requestDone(request: TaskDoneRequest) = dao.upsertDoneRequest(request.toEntity())
+
+    override suspend fun withdrawDoneRequest(taskId: Long, date: LocalDate) = dao.deleteDoneRequest(taskId, date.toEpochDay())
+
+    override suspend fun deleteHistoryBefore(cutoff: LocalDate, today: LocalDate) {
+        dao.deleteCompletionsBefore(cutoff.toEpochDay())
+        dao.deleteOneOffTasksBefore(cutoff.toEpochDay())
+        dao.deleteDoneRequestsBefore(today.toEpochDay())
     }
 }

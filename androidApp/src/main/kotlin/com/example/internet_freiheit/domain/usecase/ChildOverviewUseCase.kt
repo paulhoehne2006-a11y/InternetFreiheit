@@ -7,11 +7,13 @@ import com.example.internet_freiheit.domain.engine.QuickModeEvaluator
 import com.example.internet_freiheit.domain.model.AccessDecision
 import com.example.internet_freiheit.domain.model.AccessMode
 import com.example.internet_freiheit.domain.model.AppRule
+import com.example.internet_freiheit.domain.model.BreakState
 import com.example.internet_freiheit.domain.model.EvaluationTime
 import com.example.internet_freiheit.domain.model.InstalledApp
 import com.example.internet_freiheit.domain.model.QuickModeState
 import com.example.internet_freiheit.domain.model.TaskEffect
 import com.example.internet_freiheit.domain.model.TimeWindow
+import com.example.internet_freiheit.domain.repository.BreakRepository
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
 import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.repository.QuickModeRepository
@@ -53,6 +55,7 @@ object ChildOverviewCalculator {
         time: EvaluationTime,
         tasks: TaskEffect = TaskEffect.NONE,
         deviceAllowanceRemaining: Long = 0L,
+        breakState: BreakState = BreakState.NONE,
     ): ChildOverview {
         val statuses = apps
             .filterNot { it.isEssential }
@@ -69,8 +72,9 @@ object ChildOverviewCalculator {
                     time = time,
                     tasks = tasks,
                     deviceAllowanceRemainingMillis = deviceAllowanceRemaining,
+                    breakState = breakState,
                 )
-                val limit = AccessPolicyEngine.effectiveDailyLimitMinutes(rule.dailyLimitMinutes, tasks)
+                val limit = AccessPolicyEngine.effectiveDailyLimitMinutes(rule.dailyLimitFor(time.isWeekend), tasks)
                 AppTodayStatus(
                     packageName = app.packageName,
                     label = app.label,
@@ -103,6 +107,7 @@ class GetChildOverviewUseCase @Inject constructor(
     private val usage: UsageRepository,
     private val session: ParentSessionRepository,
     private val getTaskEffect: GetTaskEffectUseCase,
+    private val breaks: BreakRepository,
     private val clock: ClockSource,
 ) {
     suspend operator fun invoke(): ChildOverview = ChildOverviewCalculator.calculate(
@@ -114,5 +119,6 @@ class GetChildOverviewUseCase @Inject constructor(
         time = clock.evaluationTime(),
         tasks = getTaskEffect(),
         deviceAllowanceRemaining = session.deviceAllowanceRemainingMillis(),
+        breakState = breaks.currentState(),
     )
 }

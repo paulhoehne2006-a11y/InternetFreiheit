@@ -21,6 +21,9 @@ sealed interface BlockReason {
 
     /** Required tasks of today are not confirmed yet. */
     data class TasksOpen(val openCount: Int) : BlockReason
+
+    /** Screen break after long continuous use. */
+    data class ScreenBreak(val remainingMillis: Long) : BlockReason
 }
 
 sealed interface AccessDecision {

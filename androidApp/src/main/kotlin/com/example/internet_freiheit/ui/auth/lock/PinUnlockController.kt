@@ -2,10 +2,12 @@ package com.example.internet_freiheit.ui.auth.lock
 
 import com.example.internet_freiheit.domain.model.PinVerificationResult
 import com.example.internet_freiheit.domain.model.RecoveryCode
+import com.example.internet_freiheit.domain.model.ReleaseMethod
 import com.example.internet_freiheit.domain.security.PinPolicy
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.usecase.GetPinLockoutUseCase
 import com.example.internet_freiheit.domain.usecase.GetReleasePinLockoutUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveReleaseMethodUseCase
 import com.example.internet_freiheit.domain.usecase.VerifyParentPinUseCase
 import com.example.internet_freiheit.domain.usecase.VerifyRecoveryCodeUseCase
 import kotlinx.coroutines.CancellationException
@@ -15,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -22,6 +25,9 @@ import javax.inject.Inject
 enum class LockInputMode(val length: Int) {
     PIN(PinPolicy.PIN_LENGTH),
     RECOVERY_CODE(RecoveryCode.LENGTH),
+
+    /** Code from the parents' authenticator app, used in place of the release PIN. */
+    AUTHENTICATOR(PinPolicy.AUTHENTICATOR_CODE_LENGTH),
 }
 
 sealed interface LockFeedback {
@@ -66,6 +72,7 @@ data class PinLockUiState(
  *
  * @param verifyPin checks the PIN and performs the protected action on success.
  * @param verifyRecoveryCode null if the recovery code cannot be used here.
+ * @param resolveMode decides the input mode before the first input, e.g. PIN or authenticator code.
  */
 class PinUnlockController(
     private val scope: CoroutineScope,
@@ -74,6 +81,7 @@ class PinUnlockController(
     private val verifyRecoveryCode: (suspend (String) -> PinVerificationResult)?,
     private val getLockout: suspend () -> Long,
     private val clock: ClockSource,
+    resolveMode: (suspend () -> LockInputMode)? = null,
 ) {
     private val _uiState = MutableStateFlow(PinLockUiState(purpose = purpose))
     val uiState: StateFlow<PinLockUiState> = _uiState.asStateFlow()
@@ -83,6 +91,11 @@ class PinUnlockController(
 
     init {
         scope.launch {
+            resolveMode?.let { resolve ->
+                val mode = resolve()
+                input = ""
+                _uiState.update { it.copy(mode = mode, enteredDigits = 0) }
+            }
             val remaining = getLockout()
             if (remaining > 0L) startLockoutCountdown(remaining)
         }
@@ -120,7 +133,7 @@ class PinUnlockController(
         scope.launch {
             val result = try {
                 when (mode) {
-                    LockInputMode.PIN -> verifyPin(secret)
+                    LockInputMode.PIN, LockInputMode.AUTHENTICATOR -> verifyPin(secret)
                     LockInputMode.RECOVERY_CODE -> verifyRecoveryCode?.invoke(secret)
                 }
             } catch (e: CancellationException) {
@@ -134,7 +147,7 @@ class PinUnlockController(
                     it.copy(
                         isVerifying = false,
                         enteredDigits = 0,
-                        isUnlocked = mode == LockInputMode.PIN,
+                        isUnlocked = mode != LockInputMode.RECOVERY_CODE,
                         isRecoveryVerified = mode == LockInputMode.RECOVERY_CODE,
                     )
                 }
@@ -182,6 +195,7 @@ class PinUnlockControllerFactory @Inject constructor(
     private val verifyRecoveryCode: VerifyRecoveryCodeUseCase,
     private val getPinLockout: GetPinLockoutUseCase,
     private val getReleasePinLockout: GetReleasePinLockoutUseCase,
+    private val observeReleaseMethod: ObserveReleaseMethodUseCase,
     private val clock: ClockSource,
 ) {
     /** Parent PIN (or recovery code) that opens the parent session. */
@@ -198,7 +212,16 @@ class PinUnlockControllerFactory @Inject constructor(
     fun createParentConfirmation(scope: CoroutineScope, action: suspend (pin: String) -> PinVerificationResult) =
         PinUnlockController(scope, PinPurpose.PARENT_CONFIRM, action, verifyRecoveryCode = null, getLockout = { getPinLockout() }, clock = clock)
 
-    /** Release PIN that authorizes a single [action]. */
-    fun createRelease(scope: CoroutineScope, action: suspend (pin: String) -> PinVerificationResult) =
-        PinUnlockController(scope, PinPurpose.RELEASE, action, verifyRecoveryCode = null, getLockout = { getReleasePinLockout() }, clock = clock)
+    /** Release PIN or authenticator code, whichever is set up, that authorizes a single [action]. */
+    fun createRelease(scope: CoroutineScope, action: suspend (pin: String) -> PinVerificationResult) = PinUnlockController(
+        scope = scope,
+        purpose = PinPurpose.RELEASE,
+        verifyPin = action,
+        verifyRecoveryCode = null,
+        getLockout = { getReleasePinLockout() },
+        clock = clock,
+        resolveMode = {
+            if (observeReleaseMethod().first() == ReleaseMethod.AUTHENTICATOR) LockInputMode.AUTHENTICATOR else LockInputMode.PIN
+        },
+    )
 }

@@ -13,11 +13,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Password
+import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +37,7 @@ import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.components.StatusBadge
 import com.example.internet_freiheit.ui.permissions.ProtectionItem
 import com.example.internet_freiheit.ui.permissions.icon
+import com.example.internet_freiheit.ui.parent.remote.RemoteControlSection
 import com.example.internet_freiheit.ui.permissions.openSystemScreen
 import com.example.internet_freiheit.ui.permissions.rememberProtectionItemLauncher
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
@@ -45,8 +48,10 @@ fun ProtectionTab(
     viewModel: ProtectionViewModel = hiltViewModel(),
 ) {
     val status by viewModel.status.collectAsStateWithLifecycle()
-    val isReleasePinConfigured by viewModel.isReleasePinConfigured.collectAsStateWithLifecycle()
+    val releaseMethod by viewModel.releaseMethod.collectAsStateWithLifecycle()
+    val breakReminderEnabled by viewModel.breakReminderEnabled.collectAsStateWithLifecycle()
     val releasePinDialog by viewModel.releasePinDialog.collectAsStateWithLifecycle()
+    val authenticatorDialog by viewModel.authenticatorDialog.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     val onSetUp = rememberProtectionItemLauncher(
@@ -116,9 +121,19 @@ fun ProtectionTab(
             }
             item {
                 ReleasePinCard(
-                    isConfigured = isReleasePinConfigured,
-                    onSet = viewModel::openReleasePinDialog,
+                    method = releaseMethod,
+                    onSetPin = viewModel::openReleasePinDialog,
+                    onSetUpAuthenticator = viewModel::openAuthenticatorSetup,
                     onRemove = viewModel::removeReleasePin,
+                )
+            }
+            item { RemoteControlSection() }
+            item {
+                SectionCard(
+                    icon = Icons.Outlined.SelfImprovement,
+                    title = stringResource(R.string.protection_break_title),
+                    subtitle = stringResource(R.string.protection_break_body),
+                    trailing = { Switch(checked = breakReminderEnabled, onCheckedChange = viewModel::setBreakReminder) },
                 )
             }
             item {
@@ -135,6 +150,13 @@ fun ProtectionTab(
             state = dialog,
             onSave = viewModel::saveReleasePin,
             onDismiss = viewModel::closeReleasePinDialog,
+        )
+    }
+    authenticatorDialog?.let { dialog ->
+        AuthenticatorSetupDialog(
+            state = dialog,
+            onConfirm = viewModel::confirmAuthenticator,
+            onDismiss = viewModel::closeAuthenticatorSetup,
         )
     }
 }

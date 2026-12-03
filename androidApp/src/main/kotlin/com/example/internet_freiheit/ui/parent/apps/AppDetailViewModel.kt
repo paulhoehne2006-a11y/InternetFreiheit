@@ -78,7 +78,12 @@ class AppDetailViewModel @Inject constructor(
 
     fun setWeekendWindow(window: TimeWindow?) = updateRule { it.copy(weekendWindow = window) }
 
-    fun setDailyLimit(minutes: Int?) = updateRule { it.copy(dailyLimitMinutes = minutes) }
+    /** Turning the limit off also drops the weekend limit, which only refines it. */
+    fun setDailyLimit(minutes: Int?) = updateRule {
+        it.copy(dailyLimitMinutes = minutes, weekendDailyLimitMinutes = if (minutes == null) null else it.weekendDailyLimitMinutes)
+    }
+
+    fun setWeekendDailyLimit(minutes: Int?) = updateRule { it.copy(weekendDailyLimitMinutes = minutes) }
 
     fun setAlwaysAllowed(allowed: Boolean) = updateRule { it.copy(alwaysAllowed = allowed) }
 

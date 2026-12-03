@@ -4,12 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.internet_freiheit.domain.model.QuickMode
 import com.example.internet_freiheit.domain.model.TaskDayStatus
+import com.example.internet_freiheit.domain.model.TaskStreak
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.usecase.AppTodayStatus
 import com.example.internet_freiheit.domain.usecase.ChildOverview
 import com.example.internet_freiheit.domain.usecase.ConfirmTaskWithPinUseCase
 import com.example.internet_freiheit.domain.usecase.GetChildOverviewUseCase
 import com.example.internet_freiheit.domain.usecase.ObserveReleasePinConfiguredUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveRewardBalanceUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveTaskListUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveTaskStreakUseCase
+import com.example.internet_freiheit.domain.usecase.RedeemRewardUseCase
+import com.example.internet_freiheit.domain.usecase.RequestTaskDoneUseCase
 import com.example.internet_freiheit.domain.usecase.ObserveSpecialAllowanceEndUseCase
 import com.example.internet_freiheit.domain.usecase.ObserveTodayTasksUseCase
 import com.example.internet_freiheit.domain.usecase.RedeemSpecialAllowanceUseCase
@@ -29,6 +35,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import javax.inject.Inject
 
@@ -52,6 +59,11 @@ data class ChildHomeUiState(
     val canRequestSpecialAllowance: Boolean = false,
     /** Wall-clock end of a running special allowance. */
     val specialAllowanceEndsAtMillis: Long? = null,
+    val streak: TaskStreak = TaskStreak(days = 0, bonusMinutesToday = 0),
+    /** Earned reward minutes the child can redeem. */
+    val rewardBalanceMinutes: Int = 0,
+    /** Any task exists at all; otherwise rewards are not shown. */
+    val hasTasks: Boolean = false,
 )
 
 /** A PIN prompt shown on top of the child screen. */
@@ -69,6 +81,11 @@ class ChildHomeViewModel @Inject constructor(
     observeTodayTasks: ObserveTodayTasksUseCase,
     observeReleasePinConfigured: ObserveReleasePinConfiguredUseCase,
     observeSpecialAllowanceEnd: ObserveSpecialAllowanceEndUseCase,
+    observeTaskStreak: ObserveTaskStreakUseCase,
+    observeRewardBalance: ObserveRewardBalanceUseCase,
+    observeTaskList: ObserveTaskListUseCase,
+    private val requestTaskDone: RequestTaskDoneUseCase,
+    private val redeemReward: RedeemRewardUseCase,
     private val confirmTaskWithPin: ConfirmTaskWithPinUseCase,
     private val redeemSpecialAllowance: RedeemSpecialAllowanceUseCase,
     private val pinControllerFactory: PinUnlockControllerFactory,
@@ -87,12 +104,19 @@ class ChildHomeViewModel @Inject constructor(
     /** Reloaded on request and every 30 seconds, only while the screen is visible. */
     private val overview: Flow<ChildOverview> = combine(refreshRequests, ticker()) { _, _ -> }.map { getOverview() }
 
+    private val rewards: Flow<Triple<TaskStreak, Int, Boolean>> = combine(
+        observeTaskStreak(),
+        observeRewardBalance(),
+        observeTaskList(),
+    ) { streak, balance, list -> Triple(streak, balance, list.items.isNotEmpty()) }
+
     val uiState: StateFlow<ChildHomeUiState> = combine(
         overview,
         observeTodayTasks(),
         observeReleasePinConfigured(),
         observeSpecialAllowanceEnd(),
-    ) { overview, tasks, releaseConfigured, allowanceEnd ->
+        rewards,
+    ) { overview, tasks, releaseConfigured, allowanceEnd, (streak, balance, hasTasks) ->
         val now = clock.currentTimeMillis()
         val modes = overview.activeModes.map { active ->
             ChildModeUi(
@@ -111,10 +135,25 @@ class ChildHomeViewModel @Inject constructor(
             tasks = tasks,
             canRequestSpecialAllowance = releaseConfigured && !allowanceActive,
             specialAllowanceEndsAtMillis = allowanceEnd.takeIf { allowanceActive },
+            streak = streak,
+            rewardBalanceMinutes = balance,
+            hasTasks = hasTasks,
         )
     }.stateIn(viewModelScope, WhileUiSubscribed, ChildHomeUiState())
 
-    /** The child reports [task] as done; a parent confirms it with the parent PIN. */
+    /** The child reports [task] as done; it stays open until a parent confirms it. */
+    fun reportTaskDone(task: TaskDayStatus) {
+        viewModelScope.launch { requestTaskDone(task.task.id) }
+    }
+
+    /** Redeems earned minutes; every daily limit is raised by them for today. */
+    fun redeem(minutes: Int) {
+        viewModelScope.launch {
+            if (redeemReward(minutes)) refreshRequests.value++
+        }
+    }
+
+    /** A parent next to the child confirms [task] right away with the parent PIN. */
     fun requestTaskConfirmation(task: TaskDayStatus) {
         openPin { scope ->
             ChildPinRequest.ConfirmTask(

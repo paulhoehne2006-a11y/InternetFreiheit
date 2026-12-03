@@ -8,6 +8,7 @@ import com.example.internet_freiheit.domain.model.AccessMode
 import com.example.internet_freiheit.domain.model.AppCategory
 import com.example.internet_freiheit.domain.model.AppRule
 import com.example.internet_freiheit.domain.model.BlockReason
+import com.example.internet_freiheit.domain.model.BreakState
 import com.example.internet_freiheit.domain.model.EvaluationTime
 import com.example.internet_freiheit.domain.model.InternetPolicy
 import com.example.internet_freiheit.domain.model.MonotonicTimer
@@ -219,6 +220,34 @@ class PolicyEngineTest {
             AccessPolicyEngine.evaluate(context(limited, usedMillis = used, tasks = TaskEffect(0, bonusMinutes = 15))),
         )
         assertEquals(1440, AccessPolicyEngine.effectiveDailyLimitMinutes(1430, TaskEffect(0, bonusMinutes = 60)))
+    }
+
+    @Test
+    fun weekendLimitAppliesOnlyOnSaturdayAndSunday() {
+        val limited = rule(limit = 30).copy(weekendDailyLimitMinutes = 90)
+        val used = 60 * 60_000L
+        val weekday = AccessPolicyEngine.evaluate(context(limited, usedMillis = used))
+        assertEquals(AccessDecision.Blocked(BlockReason.DailyLimitReached(30)), weekday)
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(limited, time = saturdayNoon, usedMillis = used)))
+        assertEquals(30 * 60_000L, AccessPolicyEngine.nextChangeInMillis(context(limited, time = saturdayNoon, usedMillis = used)))
+        // Without an own weekend limit the weekday limit applies on weekends too.
+        val plain = rule(limit = 30)
+        assertTrue(AccessPolicyEngine.evaluate(context(plain, time = saturdayNoon, usedMillis = used)) is AccessDecision.Blocked)
+    }
+
+    @Test
+    fun screenBreakPausesDistractingAppsOnly() {
+        val onBreak = BreakState(breakRemainingMillis = 4 * 60_000L, untilBreakMillis = null)
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.ScreenBreak(4 * 60_000L)),
+            AccessPolicyEngine.evaluate(context(rule()).copy(breakState = onBreak)),
+        )
+        assertEquals(
+            AccessDecision.Allowed,
+            AccessPolicyEngine.evaluate(context(rule(category = AppCategory.LEARNING)).copy(breakState = onBreak)),
+        )
+        val soon = BreakState(breakRemainingMillis = 0L, untilBreakMillis = 90_000L)
+        assertEquals(90_000L, AccessPolicyEngine.nextChangeInMillis(context(rule()).copy(breakState = soon)))
     }
 
     @Test

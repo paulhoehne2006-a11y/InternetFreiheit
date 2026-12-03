@@ -9,5 +9,8 @@ interface TamperLogRepository {
 
     suspend fun log(type: TamperEventType, details: String? = null)
 
+    /** Entries recorded at or after the wall-clock time [fromMillis]. */
+    suspend fun entriesSince(fromMillis: Long): List<TamperLogEntry>
+
     suspend fun clear()
 }

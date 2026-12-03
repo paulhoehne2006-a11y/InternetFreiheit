@@ -1,6 +1,8 @@
 package com.example.internet_freiheit.domain.usecase
 
+import com.example.internet_freiheit.domain.model.AuthenticatorSetup
 import com.example.internet_freiheit.domain.model.PinVerificationResult
+import com.example.internet_freiheit.domain.model.ReleaseMethod
 import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.domain.repository.EnforcementController
 import com.example.internet_freiheit.domain.repository.ParentAuthRepository
@@ -9,13 +11,37 @@ import com.example.internet_freiheit.domain.repository.TamperLogRepository
 import com.example.internet_freiheit.domain.security.PinPolicy
 import com.example.internet_freiheit.domain.time.ClockSource
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
+/** True while a release PIN or authenticator is set up, i.e. the child can redeem a special allowance. */
 class ObserveReleasePinConfiguredUseCase @Inject constructor(
     private val auth: ParentAuthRepository,
 ) {
-    operator fun invoke(): Flow<Boolean> = auth.observeReleasePinConfigured()
+    operator fun invoke(): Flow<Boolean> = auth.observeReleaseMethod().map { it != ReleaseMethod.NONE }.distinctUntilChanged()
+}
+
+class ObserveReleaseMethodUseCase @Inject constructor(
+    private val auth: ParentAuthRepository,
+) {
+    operator fun invoke(): Flow<ReleaseMethod> = auth.observeReleaseMethod()
+}
+
+/** A fresh authenticator secret to show as QR code; nothing is stored yet. */
+class CreateReleaseAuthenticatorUseCase @Inject constructor(
+    private val auth: ParentAuthRepository,
+) {
+    operator fun invoke(): AuthenticatorSetup = auth.createReleaseAuthenticator()
+}
+
+/** Activates [AuthenticatorSetup] once the parent typed a matching code; false if the code is wrong. */
+class EnableReleaseAuthenticatorUseCase @Inject constructor(
+    private val auth: ParentAuthRepository,
+    private val enforcement: EnforcementController,
+) {
+    suspend operator fun invoke(setup: AuthenticatorSetup, code: String): Boolean =
+        auth.enableReleaseAuthenticator(setup, code.filter(Char::isDigit)).also { if (it) enforcement.refresh() }
 }
 
 class SetReleasePinUseCase @Inject constructor(
@@ -31,7 +57,7 @@ class SetReleasePinUseCase @Inject constructor(
 class RemoveReleasePinUseCase @Inject constructor(
     private val auth: ParentAuthRepository,
 ) {
-    suspend operator fun invoke() = auth.removeReleasePin()
+    suspend operator fun invoke() = auth.removeRelease()
 }
 
 class GetReleasePinLockoutUseCase @Inject constructor(

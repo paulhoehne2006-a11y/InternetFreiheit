@@ -119,6 +119,7 @@ fun PinLockScreen(
         title = stringResource(
             when {
                 isRecovery -> R.string.pin_lock_recovery_title
+                uiState.mode == LockInputMode.AUTHENTICATOR -> R.string.release_authenticator_title
                 uiState.purpose == PinPurpose.RELEASE -> R.string.release_pin_title
                 uiState.purpose == PinPurpose.PARENT_CONFIRM -> R.string.parent_confirm_title
                 else -> R.string.pin_lock_title
@@ -127,6 +128,7 @@ fun PinLockScreen(
         subtitle = stringResource(
             when {
                 isRecovery -> R.string.pin_lock_recovery_subtitle
+                uiState.mode == LockInputMode.AUTHENTICATOR -> R.string.release_authenticator_subtitle
                 uiState.purpose == PinPurpose.RELEASE -> R.string.release_pin_subtitle
                 else -> R.string.pin_lock_subtitle
             },

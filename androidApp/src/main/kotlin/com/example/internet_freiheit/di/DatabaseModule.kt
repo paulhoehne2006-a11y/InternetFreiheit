@@ -6,6 +6,7 @@ import com.example.internet_freiheit.data.local.db.AppDatabase
 import com.example.internet_freiheit.data.local.db.dao.AppRuleDao
 import com.example.internet_freiheit.data.local.db.dao.QuickModeStateDao
 import com.example.internet_freiheit.data.local.db.dao.TamperLogDao
+import com.example.internet_freiheit.data.local.db.dao.RewardDao
 import com.example.internet_freiheit.data.local.db.dao.TaskDao
 import dagger.Module
 import dagger.Provides
@@ -33,4 +34,7 @@ object DatabaseModule {
 
     @Provides
     fun provideTaskDao(database: AppDatabase): TaskDao = database.taskDao()
+
+    @Provides
+    fun provideRewardDao(database: AppDatabase): RewardDao = database.rewardDao()
 }

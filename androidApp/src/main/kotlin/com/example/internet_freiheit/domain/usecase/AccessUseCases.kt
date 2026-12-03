@@ -9,6 +9,7 @@ import com.example.internet_freiheit.domain.model.AppRule
 import com.example.internet_freiheit.domain.model.InstalledApp
 import com.example.internet_freiheit.domain.model.InternetPolicy
 import com.example.internet_freiheit.domain.repository.AppRuleRepository
+import com.example.internet_freiheit.domain.repository.BreakRepository
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
 import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.repository.ProtectionSettingsRepository
@@ -34,13 +35,41 @@ class EvaluateAppAccessUseCase @Inject constructor(
     private val usage: UsageRepository,
     private val session: ParentSessionRepository,
     private val getTaskEffect: GetTaskEffectUseCase,
+    private val breaks: BreakRepository,
     private val clock: ClockSource,
 ) {
     suspend operator fun invoke(packageName: String): AppAccessResult {
+        val (app, context) = buildContext(packageName)
+        return AppAccessResult(
+            packageName = packageName,
+            app = app,
+            decision = AccessPolicyEngine.evaluate(context),
+            recheckInMillis = AccessPolicyEngine.nextChangeInMillis(context),
+        )
+    }
+
+    /**
+     * The decision [aheadMillis] from now, assuming the app stays in use the whole time. Used to
+     * warn the child shortly before an app gets locked.
+     */
+    suspend fun preview(packageName: String, aheadMillis: Long): AccessDecision {
+        val (_, now) = buildContext(packageName)
+        val time = now.time
+        val later = now.copy(
+            time = time.copy(elapsedRealtime = time.elapsedRealtime + aheadMillis, dateTime = time.dateTime.plusNanos(aheadMillis * NANOS_PER_MILLI)),
+            usedTodayMillis = now.usedTodayMillis + aheadMillis,
+            allowanceRemainingMillis = (now.allowanceRemainingMillis - aheadMillis).coerceAtLeast(0L),
+            deviceAllowanceRemainingMillis = (now.deviceAllowanceRemainingMillis - aheadMillis).coerceAtLeast(0L),
+            breakState = breaks.stateIn(aheadMillis),
+        )
+        return AccessPolicyEngine.evaluate(later)
+    }
+
+    private suspend fun buildContext(packageName: String): Pair<InstalledApp?, AccessContext> {
         val app = installedApps.getApp(packageName)
         val rule = rules.getRule(packageName) ?: DefaultRules.forApp(packageName, app, clock.currentTimeMillis())
-        val usedToday = if (rule.dailyLimitMinutes != null) usage.usageTodayMillis()[packageName] ?: 0L else 0L
-        val context = AccessContext(
+        val usedToday = if (rule.hasDailyLimit) usage.usageTodayMillis()[packageName] ?: 0L else 0L
+        return app to AccessContext(
             rule = rule,
             isEssential = app?.isEssential == true,
             allowanceRemainingMillis = session.appAllowanceRemainingMillis(packageName),
@@ -49,13 +78,12 @@ class EvaluateAppAccessUseCase @Inject constructor(
             time = clock.evaluationTime(),
             tasks = getTaskEffect(),
             deviceAllowanceRemainingMillis = session.deviceAllowanceRemainingMillis(),
+            breakState = breaks.currentState(),
         )
-        return AppAccessResult(
-            packageName = packageName,
-            app = app,
-            decision = AccessPolicyEngine.evaluate(context),
-            recheckInMillis = AccessPolicyEngine.nextChangeInMillis(context),
-        )
+    }
+
+    private companion object {
+        const val NANOS_PER_MILLI = 1_000_000L
     }
 }
 

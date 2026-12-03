@@ -26,4 +26,9 @@ data class TaskEntity(
     val weekdayMask: Int,
     @ColumnInfo(name = "created_at")
     val createdAtMillis: Long,
+    /** Time of day window; both null = all day. */
+    @ColumnInfo(name = "window_start_minute")
+    val windowStartMinute: Int? = null,
+    @ColumnInfo(name = "window_end_minute")
+    val windowEndMinute: Int? = null,
 )

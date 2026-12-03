@@ -1,0 +1,78 @@
+package com.example.internet_freiheit.ui.parent.dashboard
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.internet_freiheit.R
+import com.example.internet_freiheit.domain.usecase.WeeklyReport
+import com.example.internet_freiheit.ui.common.usageText
+
+private const val DAYS_PER_WEEK = 7
+
+/** Screen time, top apps, confirmed tasks and attempts to get around the rules of the last 7 days. */
+@Composable
+internal fun WeeklyReportCard(report: WeeklyReport, onOpenApp: (String) -> Unit) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (report.hasUsageAccess) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Figure(usageText(report.totalMillis), stringResource(R.string.weekly_report_total))
+                    Figure(usageText(report.totalMillis / DAYS_PER_WEEK), stringResource(R.string.weekly_report_daily_average))
+                }
+                report.topApps.forEach { app ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenApp(app.packageName) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            app.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(usageText(app.usedMillis), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                HorizontalDivider()
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Figure(report.confirmedTasks.toString(), stringResource(R.string.weekly_report_tasks))
+                Figure(report.specialAllowances.toString(), stringResource(R.string.weekly_report_allowances))
+                Figure(
+                    report.tamperAttempts.toString(),
+                    stringResource(R.string.weekly_report_attempts),
+                    highlight = report.tamperAttempts > 0,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Figure(value: String, label: String, highlight: Boolean = false) {
+    Column {
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge,
+            color = if (highlight) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

@@ -87,6 +87,7 @@ fun AppDetailRoute(
                         onWeekdayWindowChange = viewModel::setWeekdayWindow,
                         onWeekendWindowChange = viewModel::setWeekendWindow,
                         onDailyLimitChange = viewModel::setDailyLimit,
+                        onWeekendDailyLimitChange = viewModel::setWeekendDailyLimit,
                         onAlwaysAllowedChange = viewModel::setAlwaysAllowed,
                         onInternetBlockedChange = viewModel::setInternetBlocked,
                         onCategoryChange = viewModel::setCategory,
@@ -102,6 +103,7 @@ class AppDetailActions(
     val onWeekdayWindowChange: (TimeWindow?) -> Unit,
     val onWeekendWindowChange: (TimeWindow?) -> Unit,
     val onDailyLimitChange: (Int?) -> Unit,
+    val onWeekendDailyLimitChange: (Int?) -> Unit,
     val onAlwaysAllowedChange: (Boolean) -> Unit,
     val onInternetBlockedChange: (Boolean) -> Unit,
     val onCategoryChange: (AppCategory) -> Unit,
@@ -131,7 +133,7 @@ private fun AppDetailContent(uiState: AppDetailUiState, rule: AppRule, actions: 
             item { WhitelistCard(rule, actions.onAlwaysAllowedChange) }
             item { AccessCard(rule, actions) }
             if (rule.accessMode != AccessMode.BLOCKED) {
-                item { DailyLimitCard(rule, actions.onDailyLimitChange) }
+                item { DailyLimitCard(rule, actions.onDailyLimitChange, actions.onWeekendDailyLimitChange) }
             }
             item { InternetCard(rule, uiState.blockAllInternet, actions.onInternetBlockedChange) }
             item { CategoryCard(rule, actions.onCategoryChange) }

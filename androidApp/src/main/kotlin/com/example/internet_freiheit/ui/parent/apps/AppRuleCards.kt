@@ -164,8 +164,9 @@ private fun WindowRow(
 }
 
 @Composable
-internal fun DailyLimitCard(rule: AppRule, onChange: (Int?) -> Unit) {
+internal fun DailyLimitCard(rule: AppRule, onChange: (Int?) -> Unit, onWeekendChange: (Int?) -> Unit) {
     val limit = rule.dailyLimitMinutes
+    val weekendLimit = rule.weekendDailyLimitMinutes
     SectionCard(
         icon = Icons.Outlined.HourglassBottom,
         title = stringResource(R.string.app_detail_daily_limit),
@@ -182,25 +183,44 @@ internal fun DailyLimitCard(rule: AppRule, onChange: (Int?) -> Unit) {
         },
     ) {
         if (limit != null) {
-            val sliderState = remember(limit) {
-                SliderState(
-                    limit.coerceIn(LIMIT_MIN, LIMIT_MAX).toFloat(),
-                    (LIMIT_MAX - LIMIT_MIN) / LIMIT_STEP - 1,
-                    LIMIT_MIN.toFloat()..LIMIT_MAX.toFloat(),
+            LimitSlider(limit, onChange)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.app_detail_weekend_limit),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = weekendLimit != null,
+                    onCheckedChange = { onWeekendChange(if (it) limit else null) },
                 )
             }
-            Slider(
-                state = sliderState,
-                onValueChange = { sliderState.value = it },
-                onValueChangeFinished = { onChange(sliderState.value.roundToInt()) },
-            )
-            Text(
-                text = stringResource(R.string.app_detail_daily_limit_value, sliderState.value.roundToInt()),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            if (weekendLimit != null) {
+                LimitSlider(weekendLimit, onWeekendChange, label = R.string.app_detail_weekend_limit_value)
+            }
         }
     }
+}
+
+@Composable
+private fun LimitSlider(minutes: Int, onChange: (Int) -> Unit, label: Int = R.string.app_detail_daily_limit_value) {
+    val sliderState = remember(minutes) {
+        SliderState(
+            minutes.coerceIn(LIMIT_MIN, LIMIT_MAX).toFloat(),
+            (LIMIT_MAX - LIMIT_MIN) / LIMIT_STEP - 1,
+            LIMIT_MIN.toFloat()..LIMIT_MAX.toFloat(),
+        )
+    }
+    Slider(
+        state = sliderState,
+        onValueChange = { sliderState.value = it },
+        onValueChangeFinished = { onChange(sliderState.value.roundToInt()) },
+    )
+    Text(
+        text = stringResource(label, sliderState.value.roundToInt()),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.PhoneIphone
 import androidx.compose.material.icons.outlined.PhonelinkErase
 import androidx.compose.material.icons.outlined.PictureInPicture
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -156,6 +157,8 @@ private fun TamperEventType.labelRes(): Int = when (this) {
     TamperEventType.MULTI_WINDOW_BLOCKED -> R.string.tamper_multi_window_blocked
     TamperEventType.WRONG_RELEASE_PIN -> R.string.tamper_wrong_release_pin
     TamperEventType.SPECIAL_ALLOWANCE_GRANTED -> R.string.tamper_special_allowance_granted
+    TamperEventType.REMOTE_COMMAND -> R.string.tamper_remote_command
+    TamperEventType.REMOTE_COMMAND_REJECTED -> R.string.tamper_remote_command_rejected
 }
 
 private fun TamperEventType.icon(): ImageVector = when (this) {
@@ -171,4 +174,6 @@ private fun TamperEventType.icon(): ImageVector = when (this) {
     TamperEventType.MULTI_WINDOW_BLOCKED -> Icons.Outlined.PictureInPicture
     TamperEventType.WRONG_RELEASE_PIN -> Icons.Outlined.Lock
     TamperEventType.SPECIAL_ALLOWANCE_GRANTED -> Icons.Outlined.LockOpen
+    TamperEventType.REMOTE_COMMAND -> Icons.Outlined.PhoneIphone
+    TamperEventType.REMOTE_COMMAND_REJECTED -> Icons.Outlined.WarningAmber
 }

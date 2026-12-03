@@ -3,6 +3,7 @@
 
     <!-- Common actions -->
     <string name="action_cancel">Abbrechen</string>
+    <string name="action_done">Fertig</string>
     <string name="action_save">Speichern</string>
     <string name="action_next">Weiter</string>
     <string name="action_back">Zurück</string>
@@ -219,6 +220,23 @@
     <string name="block_body_bedtime">Gute Nacht! Jetzt sind nur Telefon und Wecker verfügbar.</string>
     <string name="block_title_punishment">Gerätesperre aktiv</string>
     <string name="block_title_punishment_until">Gerätesperre bis %1$s Uhr</string>
+    <string name="lock_warning_channel">Hinweise vor Sperren</string>
+    <string name="lock_warning_channel_description">Kündigt an, wenn die geöffnete App gleich gesperrt wird.</string>
+    <plurals name="lock_warning_title">
+        <item quantity="one">%1$s wird in %2$d Minute gesperrt</item>
+        <item quantity="other">%1$s wird in %2$d Minuten gesperrt</item>
+    </plurals>
+    <string name="lock_warning_reason_limit">Deine Zeit für heute ist dann aufgebraucht.</string>
+    <string name="lock_warning_reason_window">Die erlaubte Zeit endet.</string>
+    <string name="lock_warning_reason_bedtime">Dann beginnt die Schlafenszeit.</string>
+    <string name="lock_warning_reason_break">Dann ist eine Bildschirmpause dran.</string>
+    <string name="lock_warning_reason_other">Speichere, was du gerade machst.</string>
+    <string name="protection_break_title">Bildschirmpausen</string>
+    <string name="protection_break_body">Nach 45 Minuten am Stück sind Spiele, Videos, Social Media und Browser 10 Minuten pausiert. Ist der Bildschirm 5 Minuten aus, beginnt die Zeit neu.</string>
+    <string name="block_title_break">Bildschirmpause</string>
+    <string name="block_title_break_until">Bildschirmpause bis %1$s Uhr</string>
+    <string name="block_body_break">Du warst lange am Stück am Handy. Mach kurz etwas anderes – danach geht es weiter.</string>
+    <string name="child_reason_break">Bildschirmpause</string>
     <string name="block_body_punishment">Deine Eltern haben das Gerät vorübergehend gesperrt.</string>
     <string name="block_settings_title">Geschützter Bereich</string>
     <string name="block_settings_body">Diese Einstellung kann nur mit der Eltern-PIN geöffnet werden.</string>
@@ -298,7 +316,7 @@
     <string name="special_allowance_end">Beenden</string>
 
     <!-- Release PIN management -->
-    <string name="release_pin_card_body">Damit kann dein Kind alle Sperren für 15, 30 oder 60 Minuten pausieren, z. B. wenn du die PIN am Telefon durchgibst. Jede Nutzung steht im Protokoll. Ändere die PIN, sobald sie öfter benutzt wurde als gedacht.</string>
+    <string name="release_pin_card_body">Damit kann dein Kind alle Sperren für 15, 30 oder 60 Minuten pausieren, z. B. wenn du die PIN oder den aktuellen Authenticator-Code am Telefon durchgibst. Jede Nutzung steht im Protokoll. Ändere die PIN, sobald sie öfter benutzt wurde als gedacht.</string>
     <string name="release_pin_status_set">Eingerichtet</string>
     <string name="release_pin_status_none">Nicht eingerichtet</string>
     <string name="release_pin_set">Festlegen</string>
@@ -308,15 +326,41 @@
     <string name="release_pin_confirm_field">PIN wiederholen</string>
     <string name="release_pin_mismatch">Die PINs stimmen nicht überein.</string>
     <string name="release_pin_same_as_parent">Die Freigabe-PIN muss sich von der Eltern-PIN unterscheiden.</string>
-    <string name="release_pin_remove_confirm">Freigabe-PIN entfernen? Danach ist keine Sonderfreigabe mehr möglich.</string>
+    <string name="release_pin_remove_confirm">Freigabe entfernen? Danach ist keine Sonderfreigabe mehr möglich.</string>
+    <string name="app_detail_weekend_limit">Eigenes Limit am Wochenende</string>
+    <string name="app_detail_weekend_limit_value">Sa/So: %1$d Min pro Tag</string>
+    <string name="weekly_report_title">Letzte 7 Tage</string>
+    <string name="weekly_report_total">Bildschirmzeit</string>
+    <string name="weekly_report_daily_average">pro Tag</string>
+    <string name="weekly_report_tasks">Aufgaben bestätigt</string>
+    <string name="weekly_report_allowances">Sonderfreigaben</string>
+    <string name="weekly_report_attempts">Umgehungsversuche</string>
+    <string name="release_status_pin">PIN</string>
+    <string name="release_status_authenticator">Authenticator</string>
+    <string name="release_use_pin">PIN festlegen</string>
+    <string name="release_use_authenticator">Authenticator</string>
+    <string name="release_authenticator_renew">Neu einrichten</string>
+    <string name="release_authenticator_title">Freigabe-Code</string>
+    <string name="release_authenticator_subtitle">Gib den 6-stelligen Code ein, den dir deine Eltern aus ihrer Authenticator-App sagen.</string>
+    <string name="authenticator_setup_title">Authenticator einrichten</string>
+    <string name="authenticator_setup_body">1. Öffne auf deinem Handy eine Authenticator-App (z. B. Google oder Microsoft Authenticator) und scanne den QR-Code.
+2. Gib zur Bestätigung den angezeigten 6-stelligen Code ein.
+
+Danach sagst du deinem Kind für eine Sonderfreigabe einfach den aktuellen Code. Jeder Code gilt nur einmal und nur kurz. Eine bisherige Freigabe-PIN wird ersetzt.</string>
+    <string name="authenticator_setup_key">Oder Schlüssel von Hand eingeben:</string>
+    <string name="authenticator_setup_code_field">Code aus der App</string>
+    <string name="authenticator_setup_wrong_code">Code stimmt nicht. Prüfe, ob Datum und Uhrzeit auf beiden Handys stimmen.</string>
+    <string name="authenticator_setup_confirm">Aktivieren</string>
+    <string name="authenticator_setup_qr_description">QR-Code für die Authenticator-App</string>
 
     <!-- Tasks -->
     <string name="tab_tasks">Aufgaben</string>
-    <string name="tasks_empty">Noch keine Aufgaben. Pflicht-Aufgaben müssen erledigt sein, bevor Spiele, Videos, Social Media und Browser frei sind. Bonus-Aufgaben geben Extra-Zeit auf alle Tageslimits.</string>
+    <string name="tasks_empty">Noch keine Aufgaben. Pflicht-Aufgaben müssen erledigt sein, bevor Spiele, Videos, Social Media und Browser frei sind. Bonus-Aufgaben füllen das Guthaben deines Kindes (max. 300 Min.), das es selbst als Extra-Zeit einlösen kann. Meldet dein Kind eine Aufgabe als erledigt, siehst du das hier und bestätigst sie.</string>
     <string name="tasks_add">Aufgabe hinzufügen</string>
     <string name="task_kind_required">Pflicht</string>
+    <string name="task_status_requested">Vom Kind als erledigt gemeldet – bitte bestätigen</string>
     <string name="task_kind_bonus">Bonus</string>
-    <string name="task_bonus_value">+%1$d Min. Extra-Zeit</string>
+    <string name="task_bonus_value">+%1$d Min. aufs Guthaben</string>
     <string name="task_schedule_once">Einmalig</string>
     <string name="task_schedule_weekly">Wiederkehrend</string>
     <string name="task_today">Heute</string>
@@ -326,6 +370,63 @@
     <string name="task_dialog_title_new">Neue Aufgabe</string>
     <string name="task_dialog_title_edit">Aufgabe bearbeiten</string>
     <string name="task_title_field">Was ist zu tun?</string>
+    <string name="task_suggestions_label">Vorschläge</string>
+    <string-array name="task_suggestions">
+        <item>Spülmaschine ausräumen</item>
+        <item>Spülmaschine einräumen</item>
+        <item>Zimmer aufräumen</item>
+        <item>Hausaufgaben machen</item>
+        <item>Müll rausbringen</item>
+        <item>Tisch decken</item>
+        <item>Tisch abräumen</item>
+        <item>Bett machen</item>
+        <item>Zähne putzen (morgens)</item>
+        <item>Zähne putzen (abends)</item>
+        <item>Wäsche aufhängen</item>
+        <item>Wäsche zusammenlegen</item>
+        <item>Staubsaugen</item>
+        <item>Pflanzen gießen</item>
+        <item>Haustier füttern</item>
+        <item>Mit dem Hund gehen</item>
+        <item>Schultasche packen</item>
+        <item>Vokabeln lernen</item>
+        <item>20 Minuten lesen</item>
+        <item>Instrument üben</item>
+        <item>Draußen spielen</item>
+    </string-array>
+    <!-- TaskTimeOfDay per suggestion above, same order. -->
+    <string-array name="task_suggestion_times" translatable="false">
+        <item>AFTER_SCHOOL</item>
+        <item>EVENING</item>
+        <item>AFTER_SCHOOL</item>
+        <item>AFTER_SCHOOL</item>
+        <item>AFTER_SCHOOL</item>
+        <item>EVENING</item>
+        <item>EVENING</item>
+        <item>MORNING</item>
+        <item>MORNING</item>
+        <item>EVENING</item>
+        <item>AFTER_SCHOOL</item>
+        <item>AFTER_SCHOOL</item>
+        <item>AFTER_SCHOOL</item>
+        <item>ALL_DAY</item>
+        <item>ALL_DAY</item>
+        <item>AFTER_SCHOOL</item>
+        <item>EVENING</item>
+        <item>AFTER_SCHOOL</item>
+        <item>ALL_DAY</item>
+        <item>AFTER_SCHOOL</item>
+        <item>AFTER_SCHOOL</item>
+    </string-array>
+    <string name="task_time_label">Tageszeit</string>
+    <string name="task_time_all_day">Ganztägig</string>
+    <string name="task_time_morning">Morgens</string>
+    <string name="task_time_after_school">Nach der Schule</string>
+    <string name="task_time_evening">Abends</string>
+    <string name="task_time_custom">Eigene Zeit …</string>
+    <string name="task_time_from">ab %1$s Uhr</string>
+    <string name="task_time_window">%1$s–%2$s Uhr</string>
+    <string name="task_time_hint">Eine offene Pflicht-Aufgabe sperrt nur %1$s.</string>
     <string name="task_bonus_minutes_label">Extra-Zeit: %1$d Min.</string>
     <string name="task_status_done">Heute erledigt</string>
     <string name="task_status_open">Heute offen</string>
@@ -344,9 +445,24 @@
         <item>So</item>
     </string-array>
     <string name="child_section_tasks">Aufgaben heute</string>
-    <string name="child_tasks_hint">Sind alle Pflicht-Aufgaben bestätigt, sind Spiele, Videos und Co. wieder frei.</string>
+    <string name="child_tasks_hint">Tippe auf „Erledigt“, wenn du fertig bist. Sind alle Pflicht-Aufgaben von deinen Eltern bestätigt, sind Spiele, Videos und Co. wieder frei.</string>
     <string name="child_task_report_done">Erledigt</string>
     <string name="child_task_confirmed">Bestätigt</string>
+    <string name="child_task_requested">Gemeldet</string>
+    <string name="child_task_confirm_now">Eltern bestätigen</string>
+    <string name="child_section_rewards">Belohnungen</string>
+    <plurals name="child_streak_title">
+        <item quantity="one">Serie: %1$d Tag</item>
+        <item quantity="other">Serie: %1$d Tage</item>
+    </plurals>
+    <plurals name="child_streak_until_bonus">
+        <item quantity="one">Noch %1$d Tag mit allen Pflicht-Aufgaben, dann gibt es jeden Tag +%2$d Min.</item>
+        <item quantity="other">Noch %1$d Tage mit allen Pflicht-Aufgaben, dann gibt es jeden Tag +%2$d Min.</item>
+    </plurals>
+    <string name="child_streak_bonus_active">Serien-Bonus aktiv: heute +%1$d Min auf alle Limits.</string>
+    <string name="child_reward_balance">Guthaben: %1$d Min</string>
+    <string name="child_reward_hint">Bonus-Aufgaben füllen dein Guthaben. Eingelöste Minuten verlängern heute alle Tageslimits.</string>
+    <string name="child_reward_redeem">%1$d Min einlösen</string>
     <string name="block_title_tasks">Erst die Aufgaben erledigen</string>
     <plurals name="block_body_tasks">
         <item quantity="one">Noch %1$d Pflicht-Aufgabe ist offen. Lass sie von deinen Eltern bestätigen.</item>
@@ -359,4 +475,58 @@
     <!-- Tamper log: release PIN -->
     <string name="tamper_wrong_release_pin">Falsche Freigabe-PIN</string>
     <string name="tamper_special_allowance_granted">Sonderfreigabe genutzt</string>
+    <string name="remote_title">Fernsteuerung vom iPhone</string>
+    <string name="remote_body">Optional: Vom Eltern-iPhone aus der Ferne freigeben, sperren oder Lernzeit starten – über einen Kurzbefehl. Die Befehle laufen über ntfy.sh und sind mit einem geheimen Schlüssel signiert.</string>
+    <string name="remote_body_paired">Das iPhone ist gekoppelt. Befehle kommen an, solange dieses Handy online ist; ältere als 15 Minuten werden verworfen.</string>
+    <string name="remote_status_off">Aus</string>
+    <string name="remote_status_connecting">Verbinde …</string>
+    <string name="remote_status_connected">Verbunden</string>
+    <string name="remote_status_offline">Offline</string>
+    <string name="remote_set_up">Einrichten</string>
+    <string name="remote_show">Daten &amp; Anleitung</string>
+    <string name="remote_repair">Neu koppeln</string>
+    <string name="remote_repair_confirm">Es werden eine neue Adresse und ein neuer Schlüssel erzeugt. Der bisherige Kurzbefehl funktioniert danach nicht mehr und muss angepasst werden.</string>
+    <string name="remote_disable">Ausschalten</string>
+    <string name="remote_disable_confirm">Befehle vom iPhone werden danach ignoriert. Beim erneuten Einrichten entstehen neue Daten.</string>
+    <string name="remote_dialog_title">iPhone koppeln</string>
+    <string name="remote_dialog_body">Diese zwei Werte trägst du im Kurzbefehl auf dem iPhone ein. Zeig sie niemandem – wer den Schlüssel kennt, kann das Handy steuern.</string>
+    <string name="remote_url_label">Adresse</string>
+    <string name="remote_secret_label">Schlüssel</string>
+    <string name="remote_secret_hint">Der Schlüssel enthält nur Großbuchstaben A–Z und Ziffern 2–7 (keine 0, keine 1). Tipp: Mit der iPhone-Kamera auf den Text zeigen und über die Live-Text-Taste kopieren.</string>
+    <string name="remote_steps_title">Kurzanleitung</string>
+    <string-array name="remote_steps">
+        <item>iPhone: App „Kurzbefehle“ öffnen, oben rechts + tippen.</item>
+        <item>„Liste“ hinzufügen mit: FREI, FREI-ENDE, SPERRE, SPERRE-ENDE, LERNEN, LERNEN-ENDE, TEST. Danach „Aus Liste auswählen“.</item>
+        <item>„Eingabe anfordern“, Typ „Zahl“, Frage „Wie viele Minuten?“, Standard 30.</item>
+        <item>„Aktuelles Datum“, dann „Datum formatieren“ mit Format „ISO 8601“ und „Zeit einschließen“ an.</item>
+        <item>„Text“: v1;[Gewähltes Objekt];[Eingabe];[Formatiertes Datum] – danach „Variable festlegen“, Name „Nachricht“.</item>
+        <item>„Text“: [Schlüssel];[Nachricht] – danach „Hash erzeugen“, Typ SHA256.</item>
+        <item>„Text“: [Nachricht];[Hash]</item>
+        <item>„Inhalte von URL abrufen“: Adresse von oben, Methode POST, Haupttext „Datei“ = Text aus Schritt 7.</item>
+        <item>Ausprobieren mit TEST: Auf diesem Handy erscheint „Test-Nachricht angekommen“.</item>
+    </string-array>
+    <string name="remote_share">Teilen</string>
+    <string name="remote_share_text">InternetFreiheit Fernsteuerung
+Adresse: %1$s
+Schlüssel: %2$s</string>
+    <string name="remote_channel">Befehle der Eltern</string>
+    <string name="remote_notify_title">Nachricht von deinen Eltern</string>
+    <plurals name="remote_notify_allow">
+        <item quantity="one">Alle Sperren sind für %1$d Minute freigegeben.</item>
+        <item quantity="other">Alle Sperren sind für %1$d Minuten freigegeben.</item>
+    </plurals>
+    <string name="remote_notify_end_allowance">Die Freigabe wurde beendet.</string>
+    <plurals name="remote_notify_lock">
+        <item quantity="one">Das Gerät ist für %1$d Minute gesperrt.</item>
+        <item quantity="other">Das Gerät ist für %1$d Minuten gesperrt.</item>
+    </plurals>
+    <string name="remote_notify_unlock">Die Gerätesperre wurde aufgehoben.</string>
+    <plurals name="remote_notify_learn">
+        <item quantity="one">Lernzeit für %1$d Minute.</item>
+        <item quantity="other">Lernzeit für %1$d Minuten.</item>
+    </plurals>
+    <string name="remote_notify_end_learning">Die Lernzeit wurde beendet.</string>
+    <string name="remote_notify_test">Test-Nachricht angekommen. Die Fernsteuerung funktioniert.</string>
+    <string name="tamper_remote_command">Befehl vom Eltern-Handy</string>
+    <string name="tamper_remote_command_rejected">Ungültiger Fernbefehl abgelehnt</string>
 </resources>

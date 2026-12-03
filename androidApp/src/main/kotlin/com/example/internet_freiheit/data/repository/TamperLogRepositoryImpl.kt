@@ -33,6 +33,8 @@ class TamperLogRepositoryImpl @Inject constructor(
         dao.trimTo(MAX_ENTRIES)
     }
 
+    override suspend fun entriesSince(fromMillis: Long): List<TamperLogEntry> = dao.getSince(fromMillis).map { it.toDomain() }
+
     override suspend fun clear() = dao.deleteAll()
 
     private companion object {

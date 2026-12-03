@@ -2,7 +2,8 @@ package com.example.internet_freiheit.ui.parent.protection
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,19 +27,23 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.internet_freiheit.R
+import com.example.internet_freiheit.domain.model.ReleaseMethod
 import com.example.internet_freiheit.domain.security.PinPolicy
 import com.example.internet_freiheit.ui.components.ConfirmDialog
 import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.components.StatusBadge
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
 
-/** Release PIN for remote special allowances: set, change or remove. */
+/** Release PIN or authenticator for remote special allowances: set up, change or remove. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReleasePinCard(
-    isConfigured: Boolean,
-    onSet: () -> Unit,
+    method: ReleaseMethod,
+    onSetPin: () -> Unit,
+    onSetUpAuthenticator: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val isConfigured = method != ReleaseMethod.NONE
     val colors = InternetFreiheitThemeExtras.statusColors
     var confirmRemove by remember { mutableStateOf(false) }
     SectionCard(
@@ -47,21 +52,34 @@ internal fun ReleasePinCard(
         subtitle = stringResource(R.string.release_pin_card_body),
         trailing = {
             StatusBadge(
-                text = stringResource(if (isConfigured) R.string.release_pin_status_set else R.string.release_pin_status_none),
+                text = stringResource(
+                    when (method) {
+                        ReleaseMethod.NONE -> R.string.release_pin_status_none
+                        ReleaseMethod.PIN -> R.string.release_status_pin
+                        ReleaseMethod.AUTHENTICATOR -> R.string.release_status_authenticator
+                    },
+                ),
                 containerColor = if (isConfigured) colors.allowedContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = if (isConfigured) colors.onAllowedContainer else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.align(Alignment.End),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         ) {
             if (isConfigured) {
                 TextButton(onClick = { confirmRemove = true }) { Text(stringResource(R.string.release_pin_remove)) }
             }
-            FilledTonalButton(onClick = onSet) {
-                Text(stringResource(if (isConfigured) R.string.release_pin_change else R.string.release_pin_set))
+            FilledTonalButton(onClick = onSetPin) {
+                Text(stringResource(if (method == ReleaseMethod.PIN) R.string.release_pin_change else R.string.release_use_pin))
+            }
+            FilledTonalButton(onClick = onSetUpAuthenticator) {
+                Text(
+                    stringResource(
+                        if (method == ReleaseMethod.AUTHENTICATOR) R.string.release_authenticator_renew else R.string.release_use_authenticator,
+                    ),
+                )
             }
         }
     }

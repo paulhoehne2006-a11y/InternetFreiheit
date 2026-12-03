@@ -15,7 +15,7 @@ fun statusOf(rule: AppRule, isEssential: Boolean): AppStatus = when {
     isEssential -> AppStatus.ESSENTIAL
     rule.alwaysAllowed -> AppStatus.ALWAYS_ALLOWED
     rule.accessMode == AccessMode.BLOCKED -> AppStatus.BLOCKED
-    rule.accessMode == AccessMode.TIME_WINDOW || rule.dailyLimitMinutes != null -> AppStatus.LIMITED
+    rule.accessMode == AccessMode.TIME_WINDOW || rule.hasDailyLimit -> AppStatus.LIMITED
     else -> AppStatus.ALLOWED
 }
 

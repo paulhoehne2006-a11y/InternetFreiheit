@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -48,8 +50,10 @@ import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.AccessDecision
 import com.example.internet_freiheit.domain.model.BlockReason
 import com.example.internet_freiheit.domain.model.QuickMode
+import com.example.internet_freiheit.domain.model.RewardPolicy
 import com.example.internet_freiheit.domain.model.TaskDayStatus
 import com.example.internet_freiheit.domain.model.TaskKind
+import com.example.internet_freiheit.domain.model.TaskStreak
 import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.domain.usecase.AppTodayStatus
 import com.example.internet_freiheit.domain.usecase.RedeemSpecialAllowanceUseCase
@@ -59,6 +63,7 @@ import com.example.internet_freiheit.ui.common.formatClockTime
 import com.example.internet_freiheit.ui.common.formatMinuteOfDay
 import com.example.internet_freiheit.ui.common.icon
 import com.example.internet_freiheit.ui.common.taskKindText
+import com.example.internet_freiheit.ui.common.taskTimeText
 import com.example.internet_freiheit.ui.components.AppIcon
 import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.theme.InternetFreiheitTheme
@@ -76,8 +81,10 @@ fun ChildHomeRoute(
     ChildHomeScreen(
         uiState = uiState,
         onOpenParentArea = onOpenParentArea,
-        onReportTaskDone = viewModel::requestTaskConfirmation,
+        onReportTaskDone = viewModel::reportTaskDone,
+        onConfirmTaskNow = viewModel::requestTaskConfirmation,
         onRequestSpecialAllowance = viewModel::startSpecialAllowance,
+        onRedeemReward = viewModel::redeem,
     )
     if (isChoosingDuration) {
         AllowanceDurationDialog(
@@ -109,7 +116,9 @@ fun ChildHomeScreen(
     uiState: ChildHomeUiState,
     onOpenParentArea: () -> Unit,
     onReportTaskDone: (TaskDayStatus) -> Unit,
+    onConfirmTaskNow: (TaskDayStatus) -> Unit,
     onRequestSpecialAllowance: () -> Unit,
+    onRedeemReward: (Int) -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -151,7 +160,11 @@ fun ChildHomeScreen(
                 }
                 if (uiState.tasks.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.child_section_tasks)) }
-                    item { TasksCard(uiState.tasks, onReportTaskDone) }
+                    item { TasksCard(uiState.tasks, onReportTaskDone, onConfirmTaskNow) }
+                }
+                if (uiState.hasTasks || uiState.rewardBalanceMinutes > 0) {
+                    item { SectionTitle(stringResource(R.string.child_section_rewards)) }
+                    item { RewardsCard(uiState.streak, uiState.rewardBalanceMinutes, onRedeemReward) }
                 }
                 if (!uiState.isDeviceLocked) {
                     item { SectionTitle(stringResource(R.string.child_section_time)) }
@@ -216,7 +229,11 @@ private fun SpecialAllowanceCard(endsAtMillis: Long) {
 }
 
 @Composable
-private fun TasksCard(tasks: List<TaskDayStatus>, onReportDone: (TaskDayStatus) -> Unit) {
+private fun TasksCard(
+    tasks: List<TaskDayStatus>,
+    onReportDone: (TaskDayStatus) -> Unit,
+    onConfirmNow: (TaskDayStatus) -> Unit,
+) {
     val colors = InternetFreiheitThemeExtras.statusColors
     ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(vertical = 8.dp)) {
@@ -241,7 +258,7 @@ private fun TasksCard(tasks: List<TaskDayStatus>, onReportDone: (TaskDayStatus) 
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = taskKindText(status.task),
+                            text = listOfNotNull(taskKindText(status.task), taskTimeText(status.task.window)).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -253,6 +270,17 @@ private fun TasksCard(tasks: List<TaskDayStatus>, onReportDone: (TaskDayStatus) 
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    } else if (status.isRequested) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = stringResource(R.string.child_task_requested),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { onConfirmNow(status) }) {
+                                Text(stringResource(R.string.child_task_confirm_now))
+                            }
+                        }
                     } else {
                         FilledTonalButton(onClick = { onReportDone(status) }) {
                             Text(stringResource(R.string.child_task_report_done))
@@ -267,6 +295,45 @@ private fun TasksCard(tasks: List<TaskDayStatus>, onReportDone: (TaskDayStatus) 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
+            }
+        }
+    }
+}
+
+/** Task streak and the reward account with redeem buttons. */
+@Composable
+private fun RewardsCard(streak: TaskStreak, balanceMinutes: Int, onRedeem: (Int) -> Unit) {
+    val colors = InternetFreiheitThemeExtras.statusColors
+    val streakText = when {
+        streak.bonusMinutesToday > 0 -> stringResource(R.string.child_streak_bonus_active, streak.bonusMinutesToday)
+        else -> pluralStringResource(
+            R.plurals.child_streak_until_bonus,
+            (RewardPolicy.STREAK_DAYS_FOR_BONUS - streak.days).coerceAtLeast(1),
+            (RewardPolicy.STREAK_DAYS_FOR_BONUS - streak.days).coerceAtLeast(1),
+            RewardPolicy.STREAK_BONUS_MINUTES,
+        )
+    }
+    SectionCard(
+        icon = Icons.Outlined.LocalFireDepartment,
+        title = pluralStringResource(R.plurals.child_streak_title, streak.days, streak.days),
+        subtitle = streakText,
+        iconContainerColor = if (streak.bonusMinutesToday > 0) colors.allowedContainer else MaterialTheme.colorScheme.secondaryContainer,
+        iconContentColor = if (streak.bonusMinutesToday > 0) colors.onAllowedContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Text(
+            text = stringResource(R.string.child_reward_balance, balanceMinutes),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = stringResource(R.string.child_reward_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
+            RewardPolicy.REDEEM_OPTIONS_MINUTES.forEach { minutes ->
+                FilledTonalButton(onClick = { onRedeem(minutes) }, enabled = balanceMinutes >= minutes) {
+                    Text(stringResource(R.string.child_reward_redeem, minutes))
+                }
             }
         }
     }
@@ -390,6 +457,7 @@ private fun blockedText(app: AppTodayStatus): String = when (val reason = (app.d
     is BlockReason.Bedtime -> stringResource(R.string.child_reason_bedtime)
     is BlockReason.Punishment -> stringResource(R.string.child_reason_punishment)
     is BlockReason.TasksOpen -> stringResource(R.string.child_reason_tasks)
+    is BlockReason.ScreenBreak -> stringResource(R.string.child_reason_break)
     BlockReason.AppBlocked, null -> stringResource(R.string.child_reason_blocked)
 }
 
@@ -411,6 +479,8 @@ private fun ChildHomePreview() {
             ),
             onOpenParentArea = {},
             onReportTaskDone = {},
+            onConfirmTaskNow = {},
+            onRedeemReward = {},
             onRequestSpecialAllowance = {},
         )
     }

@@ -5,6 +5,7 @@ import com.example.internet_freiheit.domain.model.AccessMode
 import com.example.internet_freiheit.domain.model.AppCategory
 import com.example.internet_freiheit.domain.model.AppRule
 import com.example.internet_freiheit.domain.model.BlockReason
+import com.example.internet_freiheit.domain.model.BreakState
 import com.example.internet_freiheit.domain.model.EvaluationTime
 import com.example.internet_freiheit.domain.model.QuickMode
 import com.example.internet_freiheit.domain.model.QuickModeState
@@ -23,6 +24,7 @@ data class AccessContext(
     val tasks: TaskEffect = TaskEffect.NONE,
     /** Remaining time of a device-wide special allowance (release PIN); 0 = none. */
     val deviceAllowanceRemainingMillis: Long = 0L,
+    val breakState: BreakState = BreakState.NONE,
 ) {
     val hasTemporaryAllowance: Boolean
         get() = allowanceRemainingMillis > 0L
@@ -35,12 +37,12 @@ data class AccessContext(
  * Decides whether an app may be used right now.
  *
  * Precedence: essential apps → special device allowance → parent's temporary allowance → whitelist
- * → punishment → bedtime → learning mode → open required tasks → per-app access mode/time window
+ * → punishment → bedtime → learning mode → screen break → open required tasks → per-app access mode/time window
  * → daily limit (raised by confirmed bonus tasks).
  */
 object AccessPolicyEngine {
 
-    /** Categories that are blocked while the learning mode is active or required tasks are open. */
+    /** Categories that are blocked in learning mode, during a screen break or while required tasks are open. */
     val LEARNING_BLOCKED_CATEGORIES: Set<AppCategory> = setOf(
         AppCategory.ENTERTAINMENT,
         AppCategory.SOCIAL_MEDIA,
@@ -67,6 +69,9 @@ object AccessPolicyEngine {
                 return AccessDecision.Blocked(BlockReason.LearningMode(it.remainingMillis))
             }
         }
+        if (context.breakState.isOnBreak && rule.category in LEARNING_BLOCKED_CATEGORIES) {
+            return AccessDecision.Blocked(BlockReason.ScreenBreak(context.breakState.breakRemainingMillis))
+        }
         if (context.tasks.openRequiredCount > 0 && rule.category in LEARNING_BLOCKED_CATEGORIES) {
             return AccessDecision.Blocked(BlockReason.TasksOpen(context.tasks.openRequiredCount))
         }
@@ -83,7 +88,7 @@ object AccessPolicyEngine {
             AccessMode.ALLOWED -> Unit
         }
 
-        val limit = effectiveDailyLimitMinutes(rule.dailyLimitMinutes, context.tasks)
+        val limit = effectiveDailyLimitMinutes(rule.dailyLimitFor(context.time.isWeekend), context.tasks)
         if (limit != null && context.usedTodayMillis >= limit * MILLIS_PER_MINUTE) {
             return AccessDecision.Blocked(BlockReason.DailyLimitReached(limit))
         }
@@ -107,6 +112,9 @@ object AccessPolicyEngine {
         candidates += millisUntilMinuteOfDay(0, time)
         if (context.hasTemporaryAllowance) candidates += context.allowanceRemainingMillis
         if (context.hasDeviceAllowance) candidates += context.deviceAllowanceRemainingMillis
+        context.tasks.changesInMillis?.let { if (it > 0L) candidates += it }
+        if (context.breakState.isOnBreak) candidates += context.breakState.breakRemainingMillis
+        context.breakState.untilBreakMillis?.let { candidates += it }
         context.quickModes.forEach { state ->
             val timer = state.timer
             if (state.isActive && timer != null) {
@@ -119,7 +127,7 @@ object AccessPolicyEngine {
         if (rule.accessMode == AccessMode.TIME_WINDOW) {
             listOfNotNull(rule.weekdayWindow, rule.weekendWindow).forEach { candidates += millisUntilBoundary(it, time) }
         }
-        val limit = effectiveDailyLimitMinutes(rule.dailyLimitMinutes, context.tasks)
+        val limit = effectiveDailyLimitMinutes(rule.dailyLimitFor(context.time.isWeekend), context.tasks)
         if (limit != null) {
             val left = limit * MILLIS_PER_MINUTE - context.usedTodayMillis
             if (left > 0L) candidates += left

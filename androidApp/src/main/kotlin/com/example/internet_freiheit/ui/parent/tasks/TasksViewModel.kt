@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.internet_freiheit.domain.model.ChoreTask
 import com.example.internet_freiheit.domain.model.TaskKind
 import com.example.internet_freiheit.domain.model.TaskSchedule
+import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.domain.repository.EnforcementController
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.usecase.DeleteTaskUseCase
@@ -38,6 +39,7 @@ data class TaskDraft(
     val date: LocalDate,
     val days: Set<DayOfWeek> = emptySet(),
     val createdAtMillis: Long = 0L,
+    val window: TimeWindow? = null,
 ) {
     val isValid: Boolean
         get() = title.isNotBlank() && (!isWeekly || days.isNotEmpty())
@@ -54,6 +56,7 @@ data class TaskDraft(
             date = (task.schedule as? TaskSchedule.Once)?.date ?: today,
             days = (task.schedule as? TaskSchedule.Weekly)?.days.orEmpty(),
             createdAtMillis = task.createdAtMillis,
+            window = task.window,
         )
     }
 }
@@ -81,6 +84,7 @@ class TasksViewModel @Inject constructor(
             bonusMinutes = if (draft.kind == TaskKind.BONUS) draft.bonusMinutes.coerceIn(0, ChoreTask.MAX_BONUS_MINUTES) else 0,
             schedule = if (draft.isWeekly) TaskSchedule.Weekly(draft.days) else TaskSchedule.Once(draft.date),
             createdAtMillis = if (draft.id == ChoreTask.NEW_ID) clock.currentTimeMillis() else draft.createdAtMillis,
+            window = draft.window?.takeUnless { it.crossesMidnight },
         )
         changeAndEnforce { saveTask(task) }
     }

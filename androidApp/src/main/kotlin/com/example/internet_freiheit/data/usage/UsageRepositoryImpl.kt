@@ -54,6 +54,11 @@ class UsageRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun usageBetweenMillis(startMillis: Long, endMillis: Long): Map<String, Long> {
+        if (!hasUsageAccess()) return emptyMap()
+        return withContext(Dispatchers.IO) { foregroundTotals(startMillis, endMillis) }
+    }
+
     override suspend fun currentForegroundPackage(): String? {
         if (!hasUsageAccess()) return null
         return withContext(Dispatchers.IO) {

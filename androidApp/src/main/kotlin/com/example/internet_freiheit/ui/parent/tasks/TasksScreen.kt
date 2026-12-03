@@ -65,10 +65,15 @@ import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.ChoreTask
 import com.example.internet_freiheit.domain.model.TaskKind
 import com.example.internet_freiheit.domain.model.TaskSchedule
+import com.example.internet_freiheit.domain.model.TaskTimeOfDay
+import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.domain.usecase.TaskListItem
 import com.example.internet_freiheit.ui.common.taskKindText
+import com.example.internet_freiheit.ui.common.label
 import com.example.internet_freiheit.ui.common.taskScheduleText
+import com.example.internet_freiheit.ui.common.taskTimeText
 import com.example.internet_freiheit.ui.components.ConfirmDialog
+import com.example.internet_freiheit.ui.components.TimeWindowDialog
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
 import java.time.DayOfWeek
 import java.time.Instant
@@ -97,6 +102,7 @@ fun TasksTab(viewModel: TasksViewModel = hiltViewModel()) {
         TaskDialog(
             initial = current,
             today = uiState.today,
+            existingTitles = uiState.items.map { it.task.title },
             onSave = {
                 viewModel.save(it)
                 draft = null
@@ -191,7 +197,8 @@ private fun TaskRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.task.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    text = taskKindText(item.task) + " · " + taskScheduleText(item.task.schedule, today),
+                    text = listOfNotNull(taskKindText(item.task), taskScheduleText(item.task.schedule, today), taskTimeText(item.task.window))
+                        .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -200,11 +207,12 @@ private fun TaskRow(
                         when {
                             !item.isDueToday -> R.string.task_status_not_due
                             item.isDoneToday -> R.string.task_status_done
+                            item.isRequestedToday -> R.string.task_status_requested
                             else -> R.string.task_status_open
                         },
                     ),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (item.isRequestedToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (item.isDueToday) {
@@ -224,6 +232,7 @@ private fun TaskRow(
 private fun TaskDialog(
     initial: TaskDraft,
     today: LocalDate,
+    existingTitles: List<String>,
     onSave: (TaskDraft) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -234,6 +243,14 @@ private fun TaskDialog(
     var dateEpochDay by rememberSaveable { mutableStateOf(initial.date.toEpochDay()) }
     var days by remember { mutableStateOf(initial.days) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var windowStart by rememberSaveable { mutableStateOf(initial.window?.startMinuteOfDay ?: NO_MINUTE) }
+    var windowEnd by rememberSaveable { mutableStateOf(initial.window?.endMinuteOfDay ?: NO_MINUTE) }
+    var showWindowPicker by remember { mutableStateOf(false) }
+    val window = if (windowStart == NO_MINUTE) null else TimeWindow(windowStart, windowEnd)
+    val setWindow = { value: TimeWindow? ->
+        windowStart = value?.startMinuteOfDay ?: NO_MINUTE
+        windowEnd = value?.endMinuteOfDay ?: NO_MINUTE
+    }
 
     val draft = initial.copy(
         title = title,
@@ -242,6 +259,7 @@ private fun TaskDialog(
         isWeekly = isWeekly,
         date = LocalDate.ofEpochDay(dateEpochDay),
         days = days,
+        window = window,
     )
 
     AlertDialog(
@@ -262,6 +280,16 @@ private fun TaskDialog(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (initial.id == ChoreTask.NEW_ID) {
+                    TaskSuggestions(
+                        existingTitles = existingTitles,
+                        selected = title,
+                        onSelect = { suggestion, timeOfDay ->
+                            title = suggestion
+                            setWindow(timeOfDay.window)
+                        },
+                    )
+                }
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     TaskKind.entries.forEachIndexed { index, option ->
                         SegmentedButton(
@@ -284,6 +312,7 @@ private fun TaskDialog(
                         )
                     }
                 }
+                TaskTimeSelector(window = window, onPreset = setWindow, onCustom = { showWindowPicker = true })
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     listOf(false, true).forEachIndexed { index, weekly ->
                         SegmentedButton(
@@ -321,6 +350,19 @@ private fun TaskDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 
+    if (showWindowPicker) {
+        TimeWindowDialog(
+            initial = window ?: TimeWindow.of(16, 0, 18, 0),
+            onConfirm = { picked ->
+                showWindowPicker = false
+                // "Until 24:00" comes back as 00:00; a task window must stay within its day.
+                val fixed = if (picked.endMinuteOfDay == 0) picked.copy(endMinuteOfDay = TimeWindow.MINUTES_PER_DAY) else picked
+                if (!fixed.crossesMidnight && fixed.startMinuteOfDay != fixed.endMinuteOfDay) setWindow(fixed)
+            },
+            onDismiss = { showWindowPicker = false },
+        )
+    }
+
     if (showDatePicker) {
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = dateEpochDay * MILLIS_PER_DAY,
@@ -347,4 +389,65 @@ private fun TaskDialog(
     }
 }
 
+/** Time of day of a task: presets plus a custom window. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskTimeSelector(window: TimeWindow?, onPreset: (TimeWindow?) -> Unit, onCustom: () -> Unit) {
+    val preset = TaskTimeOfDay.of(window)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.task_time_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TaskTimeOfDay.entries.forEach { option ->
+                FilterChip(selected = preset == option, onClick = { onPreset(option.window) }, label = { Text(option.label()) })
+            }
+            FilterChip(
+                selected = preset == null,
+                onClick = onCustom,
+                label = { Text(if (preset == null) taskTimeText(window).orEmpty() else stringResource(R.string.task_time_custom)) },
+            )
+        }
+        if (window != null) {
+            Text(
+                stringResource(R.string.task_time_hint, taskTimeText(window).orEmpty()),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Common chores as one-tap titles with a fitting time of day; existing ones are left out. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskSuggestions(existingTitles: List<String>, selected: String, onSelect: (String, TaskTimeOfDay) -> Unit) {
+    val titles = stringArrayResource(R.array.task_suggestions)
+    val times = stringArrayResource(R.array.task_suggestion_times)
+    val existing = remember(existingTitles) { existingTitles.map { it.trim().lowercase() }.toSet() }
+    val suggestions = titles.mapIndexed { index, title ->
+        title to (times.getOrNull(index)?.let { name -> TaskTimeOfDay.entries.firstOrNull { it.name == name } } ?: TaskTimeOfDay.ALL_DAY)
+    }.filter { it.first.lowercase() !in existing }
+    if (suggestions.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.task_suggestions_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            suggestions.forEach { (suggestion, timeOfDay) ->
+                FilterChip(
+                    selected = selected.trim() == suggestion,
+                    onClick = { onSelect(suggestion, timeOfDay) },
+                    label = { Text(suggestion) },
+                )
+            }
+        }
+    }
+}
+
 private const val MILLIS_PER_DAY = 86_400_000L
+private const val NO_MINUTE = -1

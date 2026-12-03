@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Button
@@ -312,6 +313,11 @@ private fun blockTitle(uiState: BlockOverlayState): String {
             stringResource(R.string.block_title_punishment)
         }
         is BlockReason.TasksOpen -> stringResource(R.string.block_title_tasks)
+        is BlockReason.ScreenBreak -> if (end != null) {
+            stringResource(R.string.block_title_break_until, end)
+        } else {
+            stringResource(R.string.block_title_break)
+        }
     }
 }
 
@@ -325,6 +331,7 @@ private fun blockBody(reason: BlockReason?): String = when (reason) {
     is BlockReason.Bedtime -> stringResource(R.string.block_body_bedtime)
     is BlockReason.Punishment -> stringResource(R.string.block_body_punishment)
     is BlockReason.TasksOpen -> pluralStringResource(R.plurals.block_body_tasks, reason.openCount, reason.openCount)
+    is BlockReason.ScreenBreak -> stringResource(R.string.block_body_break)
 }
 
 private fun BlockReason?.icon(): ImageVector = when (this) {
@@ -333,5 +340,6 @@ private fun BlockReason?.icon(): ImageVector = when (this) {
     is BlockReason.LearningMode -> Icons.AutoMirrored.Outlined.MenuBook
     is BlockReason.Bedtime -> Icons.Outlined.Bedtime
     is BlockReason.TasksOpen -> Icons.Outlined.TaskAlt
+    is BlockReason.ScreenBreak -> Icons.Outlined.SelfImprovement
     is BlockReason.Punishment, BlockReason.AppBlocked, null -> Icons.Outlined.Block
 }

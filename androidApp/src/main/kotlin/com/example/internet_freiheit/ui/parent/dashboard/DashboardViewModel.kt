@@ -21,7 +21,9 @@ import com.example.internet_freiheit.domain.usecase.ActivateQuickModeUseCase
 import com.example.internet_freiheit.domain.usecase.DeactivateQuickModeUseCase
 import com.example.internet_freiheit.domain.usecase.EndSpecialAllowanceUseCase
 import com.example.internet_freiheit.domain.usecase.ObserveSpecialAllowanceEndUseCase
+import com.example.internet_freiheit.domain.usecase.GetWeeklyReportUseCase
 import com.example.internet_freiheit.domain.usecase.ObserveTodayTasksUseCase
+import com.example.internet_freiheit.domain.usecase.WeeklyReport
 import com.example.internet_freiheit.domain.usecase.UpdateQuickModeScheduleUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -88,6 +90,8 @@ data class DashboardUiState(
     val warnings: List<DashboardWarning> = emptyList(),
     /** null while loading. */
     val usage: UsageSnapshot? = null,
+    /** null while loading. */
+    val weeklyReport: WeeklyReport? = null,
 )
 
 @HiltViewModel
@@ -105,6 +109,7 @@ class DashboardViewModel @Inject constructor(
     private val endSpecialAllowance: EndSpecialAllowanceUseCase,
     observeSpecialAllowanceEnd: ObserveSpecialAllowanceEndUseCase,
     observeTodayTasks: ObserveTodayTasksUseCase,
+    private val getWeeklyReport: GetWeeklyReportUseCase,
     private val clock: ClockSource,
 ) : ViewModel() {
 
@@ -120,6 +125,11 @@ class DashboardViewModel @Inject constructor(
     /** Reloaded on request and once a minute, only while the overview is visible. */
     private val usage: Flow<UsageSnapshot?> = combine(usageRefreshRequests, ticker(USAGE_REFRESH_MILLIS)) { _, _ -> }
         .map<Unit, UsageSnapshot?> { loadUsage() }
+        .onStart { emit(null) }
+
+    /** Seven days of usage events are expensive to read: only on request and every 15 minutes. */
+    private val weeklyReport: Flow<WeeklyReport?> = combine(usageRefreshRequests, ticker(WEEKLY_REFRESH_MILLIS)) { _, _ -> }
+        .map<Unit, WeeklyReport?> { getWeeklyReport() }
         .onStart { emit(null) }
 
     private val today: Flow<DashboardToday> = combine(
@@ -139,8 +149,8 @@ class DashboardViewModel @Inject constructor(
         settingsRepository.settings,
         ruleRepository.observeRules(),
         protectionStatus,
-        usage,
-    ) { (modes, today), settings, rules, status, usageSnapshot ->
+        combine(usage, weeklyReport, ::Pair),
+    ) { (modes, today), settings, rules, status, (usageSnapshot, weekly) ->
         val internetBlockedAppCount = rules.count { it.internetBlocked && !it.alwaysAllowed }
         DashboardUiState(
             today = today,
@@ -150,6 +160,7 @@ class DashboardViewModel @Inject constructor(
             protectionStatus = status,
             warnings = warningsFor(status, hasInternetRules = settings.blockAllInternet || internetBlockedAppCount > 0),
             usage = usageSnapshot,
+            weeklyReport = weekly,
         )
     }.stateIn(viewModelScope, WhileUiSubscribed, DashboardUiState())
 
@@ -201,7 +212,7 @@ class DashboardViewModel @Inject constructor(
                     packageName = pkg,
                     label = launchable[pkg]?.label ?: pkg,
                     usedMillis = millis,
-                    limitMinutes = ruleRepository.getRule(pkg)?.dailyLimitMinutes,
+                    limitMinutes = ruleRepository.getRule(pkg)?.dailyLimitFor(clock.evaluationTime().isWeekend),
                 )
             }
         return UsageSnapshot(hasAccess = true, totalMillis = relevant.values.sum(), topApps = top)
@@ -239,6 +250,7 @@ class DashboardViewModel @Inject constructor(
     private companion object {
         const val MODE_TICK_MILLIS = 10_000L
         const val USAGE_REFRESH_MILLIS = 60_000L
+        const val WEEKLY_REFRESH_MILLIS = 15 * 60_000L
         const val TOP_APPS = 6
     }
 }

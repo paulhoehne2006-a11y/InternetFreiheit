@@ -5,6 +5,8 @@ import com.example.internet_freiheit.data.repository.AppRuleRepositoryImpl
 import com.example.internet_freiheit.data.repository.ParentAuthRepositoryImpl
 import com.example.internet_freiheit.data.repository.QuickModeRepositoryImpl
 import com.example.internet_freiheit.data.repository.TamperLogRepositoryImpl
+import com.example.internet_freiheit.data.repository.RemoteControlRepositoryImpl
+import com.example.internet_freiheit.data.repository.RewardRepositoryImpl
 import com.example.internet_freiheit.data.repository.TaskRepositoryImpl
 import com.example.internet_freiheit.data.session.ParentSessionRepositoryImpl
 import com.example.internet_freiheit.data.settings.ProtectionSettingsRepositoryImpl
@@ -20,9 +22,15 @@ import com.example.internet_freiheit.domain.repository.ProtectionSettingsReposit
 import com.example.internet_freiheit.domain.repository.ProtectionStatusRepository
 import com.example.internet_freiheit.domain.repository.QuickModeRepository
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
+import com.example.internet_freiheit.domain.repository.BreakRepository
+import com.example.internet_freiheit.domain.repository.RemoteControlLink
+import com.example.internet_freiheit.domain.repository.RemoteControlRepository
+import com.example.internet_freiheit.service.RemoteControlClient
+import com.example.internet_freiheit.domain.repository.RewardRepository
 import com.example.internet_freiheit.domain.repository.TaskRepository
 import com.example.internet_freiheit.domain.repository.UsageRepository
 import com.example.internet_freiheit.domain.time.ClockSource
+import com.example.internet_freiheit.service.BreakTracker
 import com.example.internet_freiheit.service.AndroidEnforcementController
 import dagger.Binds
 import dagger.Module
@@ -67,4 +75,16 @@ abstract class BindingsModule {
 
     @Binds
     abstract fun bindTaskRepository(impl: TaskRepositoryImpl): TaskRepository
+
+    @Binds
+    abstract fun bindRewardRepository(impl: RewardRepositoryImpl): RewardRepository
+
+    @Binds
+    abstract fun bindBreakRepository(impl: BreakTracker): BreakRepository
+
+    @Binds
+    abstract fun bindRemoteControlRepository(impl: RemoteControlRepositoryImpl): RemoteControlRepository
+
+    @Binds
+    abstract fun bindRemoteControlLink(impl: RemoteControlClient): RemoteControlLink
 }

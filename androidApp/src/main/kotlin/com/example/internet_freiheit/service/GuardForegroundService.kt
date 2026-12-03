@@ -64,6 +64,9 @@ class GuardForegroundService : Service() {
     @Inject
     lateinit var screenState: ScreenStateMonitor
 
+    @Inject
+    lateinit var remoteControl: RemoteControlClient
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loopStarted = false
     private var lastNotificationText: String? = null
@@ -72,6 +75,7 @@ class GuardForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        remoteControl.start()
         createChannel()
         val notification = buildNotification(getString(R.string.guard_notification_text_default))
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

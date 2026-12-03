@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -57,6 +58,7 @@ import com.example.internet_freiheit.ui.permissions.ProtectionItem
 import com.example.internet_freiheit.ui.permissions.icon
 import com.example.internet_freiheit.ui.permissions.rememberProtectionItemLauncher
 import com.example.internet_freiheit.ui.theme.InternetFreiheitTheme
+import com.example.internet_freiheit.ui.parent.remote.RemoteControlSection
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
 
 @Composable
@@ -301,6 +303,7 @@ private fun DoneStep(uiState: SetupUiState, onBack: () -> Unit, onFinish: () -> 
         body = stringResource(R.string.setup_done_body),
         extra = {
             if (missingNames.isNotEmpty()) HintText(stringResource(R.string.setup_done_skipped, missingNames.joinToString()))
+            if (!LocalInspectionMode.current) RemoteControlSection()
         },
         actions = {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {

@@ -19,6 +19,8 @@
 
     <!-- Local VPN sinkhole -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Remote commands from the parent's phone via ntfy.sh. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Package visibility (instead of QUERY_ALL_PACKAGES) -->
     <queries>

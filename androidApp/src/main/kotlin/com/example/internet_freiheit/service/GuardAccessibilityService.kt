@@ -52,6 +52,7 @@ class GuardAccessibilityService : AccessibilityService() {
     private lateinit var settingsGuardDetector: SettingsGuardDetector
 
     private var contentEventsEnabled = false
+    private var lastFocusedWindowId = NO_WINDOW
     private var lastMultiWindowPackages: Set<String> = emptySet()
     private var lastSettingsCheckAt = 0L
     private var lastSettingsLogAt = 0L
@@ -72,12 +73,17 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // Carries no package name: the windows themselves tell what changed.
+            checkFocusedApp()
+            checkMultiWindow()
+            return
+        }
         val packageName = event.packageName?.toString() ?: return
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onWindowStateChanged(event, packageName)
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ->
                 if (packageName in SettingsGuardDetector.GUARDED_PACKAGES) checkSettings(event, packageName, throttled = true)
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> checkMultiWindow()
         }
     }
 
@@ -96,9 +102,31 @@ class GuardAccessibilityService : AccessibilityService() {
             checkSettings(event, packageName, throttled = false)
         }
         // Only real activities count as "app opened"; dialogs, toasts and our own overlay window do not.
-        val className = event.className?.toString() ?: return
-        if (!isActivity(packageName, className)) return
-        if (!guarded) setContentEventsEnabled(false)
+        val className = event.className?.toString()
+        if (className != null && isActivity(packageName, className)) {
+            if (!guarded) setContentEventsEnabled(false)
+            blockOverlay.onActivityForeground(packageName)
+        } else {
+            // Apps resumed from recents often report view classes instead of their activity, and
+            // throttling may drop the activity event of a burst: fall back to the focused window.
+            checkFocusedApp()
+        }
+    }
+
+    /**
+     * Reports the app of the focused application window when focus moved to another window.
+     * Catches app switches whose window state events carry no activity class name.
+     */
+    private fun checkFocusedApp() {
+        val focused = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
+        if (focused == null) {
+            lastFocusedWindowId = NO_WINDOW
+            return
+        }
+        if (focused.id == lastFocusedWindowId) return
+        val packageName = focused.root?.packageName?.toString() ?: return
+        lastFocusedWindowId = focused.id
+        if (packageName !in SettingsGuardDetector.GUARDED_PACKAGES) setContentEventsEnabled(false)
         blockOverlay.onActivityForeground(packageName)
     }
 
@@ -207,6 +235,7 @@ class GuardAccessibilityService : AccessibilityService() {
         const val BASE_EVENT_TYPES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
         const val SETTINGS_CHECK_THROTTLE_MILLIS = 400L
         const val LOG_DEBOUNCE_MILLIS = 10_000L
+        const val NO_WINDOW = -1
         val CLOSE_LABELS = listOf("Schließen", "Close", "Beenden", "Dismiss")
     }
 }

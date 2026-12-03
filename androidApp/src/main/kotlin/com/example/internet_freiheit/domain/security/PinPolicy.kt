@@ -3,6 +3,9 @@ package com.example.internet_freiheit.domain.security
 object PinPolicy {
     const val PIN_LENGTH = 4
 
+    /** Digits of an authenticator (TOTP) code, the default of all common authenticator apps. */
+    const val AUTHENTICATOR_CODE_LENGTH = 6
+
     fun isValidPin(pin: String): Boolean = pin.length == PIN_LENGTH && pin.all(Char::isDigit)
 }
 

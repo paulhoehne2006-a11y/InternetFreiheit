@@ -11,6 +11,9 @@ interface TamperLogDao {
     @Query("SELECT * FROM tamper_log ORDER BY id DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<TamperLogEntryEntity>>
 
+    @Query("SELECT * FROM tamper_log WHERE wall_clock_ms >= :fromWallClock ORDER BY id DESC")
+    suspend fun getSince(fromWallClock: Long): List<TamperLogEntryEntity>
+
     @Insert
     suspend fun insert(entry: TamperLogEntryEntity): Long
 

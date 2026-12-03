@@ -16,6 +16,12 @@ enum class TamperEventType {
     MULTI_WINDOW_BLOCKED,
     WRONG_RELEASE_PIN,
     SPECIAL_ALLOWANCE_GRANTED,
+
+    /** A signed command from the parent's phone was carried out. */
+    REMOTE_COMMAND,
+
+    /** A message on the remote topic was rejected (forged, expired or replayed). */
+    REMOTE_COMMAND_REJECTED,
 }
 
 data class TamperLogEntry(

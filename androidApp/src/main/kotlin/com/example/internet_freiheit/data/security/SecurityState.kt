@@ -1,5 +1,6 @@
 package com.example.internet_freiheit.data.security
 
+import com.example.internet_freiheit.domain.model.ReleaseMethod
 import com.example.internet_freiheit.domain.model.MonotonicTimer
 import kotlinx.serialization.Serializable
 
@@ -21,12 +22,31 @@ data class SecurityState(
     val releasePinSalt: String? = null,
     /** Separate lockout, so guessing the release PIN never locks the parents out. */
     val releaseLockout: StoredLockout = StoredLockout(),
+    /** Authenticator (TOTP) secret used instead of the release PIN; Base64, null while not set up. */
+    val releaseTotpSecret: String? = null,
+    /** Time step of the last accepted authenticator code, so each code works only once. */
+    val releaseTotpLastCounter: Long = -1L,
+    /** ntfy.sh topic for remote commands from the parent's phone; null while remote control is off. */
+    val remoteTopic: String? = null,
+    /** Signing secret shared with the parent's phone. */
+    val remoteSecret: String? = null,
+    /** Timestamp (epoch seconds) of the last accepted remote command, against replays. */
+    val remoteLastTimestamp: Long = 0L,
+    /** Last ntfy message id seen, to fetch missed messages after a reconnect. */
+    val remoteLastMessageId: String? = null,
 ) {
     val isPinConfigured: Boolean
         get() = pinHash != null && pinSalt != null
 
     val isReleasePinConfigured: Boolean
         get() = releasePinHash != null && releasePinSalt != null
+
+    val releaseMethod: ReleaseMethod
+        get() = when {
+            releaseTotpSecret != null -> ReleaseMethod.AUTHENTICATOR
+            isReleasePinConfigured -> ReleaseMethod.PIN
+            else -> ReleaseMethod.NONE
+        }
 
     /** Lockout of the parent PIN and recovery code; stored flat for compatibility with existing data. */
     val parentLockout: StoredLockout

@@ -3,6 +3,7 @@ package com.example.internet_freiheit.service
 import android.content.Context
 import android.os.SystemClock
 import com.example.internet_freiheit.data.system.GuardStateStore
+import com.example.internet_freiheit.domain.model.RewardPolicy
 import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.domain.repository.ProtectionStatusRepository
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
@@ -74,7 +75,8 @@ class GuardHousekeeping @Inject constructor(
      */
     suspend fun runFullMaintenance() {
         runTick()
-        tasks.deleteHistoryBefore(clock.today())
+        val today = clock.today()
+        tasks.deleteHistoryBefore(cutoff = today.minusDays(RewardPolicy.HISTORY_DAYS), today = today)
         InternetBlockerVpnService.reconcile(context)
     }
 

@@ -9,6 +9,29 @@ sealed interface PinVerificationResult {
     data class LockedOut(val remainingMillis: Long) : PinVerificationResult
 }
 
+/** How the child redeems a special allowance. */
+enum class ReleaseMethod {
+    NONE,
+
+    /** Fixed 4-digit release PIN the parents pass on. */
+    PIN,
+
+    /** Changing 6-digit code from the parents' authenticator app; each code works once. */
+    AUTHENTICATOR,
+}
+
+/** Data for adding the release authenticator to an authenticator app. */
+data class AuthenticatorSetup(
+    /** Base32 key for manual entry. */
+    val key: String,
+    /** otpauth:// link shown as QR code. */
+    val uri: String,
+) {
+    /** Grouped for readability, e.g. "ABCD EFGH …". */
+    val formattedKey: String
+        get() = key.chunked(4).joinToString(" ")
+}
+
 /** One-time emergency code shown to the parent exactly once. */
 data class RecoveryCode(val digits: String) {
     init {

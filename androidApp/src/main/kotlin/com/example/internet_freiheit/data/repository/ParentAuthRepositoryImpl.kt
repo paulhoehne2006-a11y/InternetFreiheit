@@ -4,9 +4,12 @@ import androidx.datastore.core.DataStore
 import com.example.internet_freiheit.data.security.PinHasher
 import com.example.internet_freiheit.data.security.SecurityState
 import com.example.internet_freiheit.data.security.StoredLockout
+import com.example.internet_freiheit.data.security.Totp
+import com.example.internet_freiheit.domain.model.AuthenticatorSetup
 import com.example.internet_freiheit.domain.model.MonotonicTimer
 import com.example.internet_freiheit.domain.model.PinVerificationResult
 import com.example.internet_freiheit.domain.model.RecoveryCode
+import com.example.internet_freiheit.domain.model.ReleaseMethod
 import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.domain.repository.ParentAuthRepository
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
@@ -38,8 +41,8 @@ class ParentAuthRepositoryImpl @Inject constructor(
     override fun observePinConfigured(): Flow<Boolean> =
         dataStore.data.map { it.isPinConfigured }.distinctUntilChanged()
 
-    override fun observeReleasePinConfigured(): Flow<Boolean> =
-        dataStore.data.map { it.isReleasePinConfigured }.distinctUntilChanged()
+    override fun observeReleaseMethod(): Flow<ReleaseMethod> =
+        dataStore.data.map { it.releaseMethod }.distinctUntilChanged()
 
     override suspend fun lockoutRemainingMillis(): Long = remainingLockout(SecretKind.PIN)
 
@@ -60,20 +63,45 @@ class ParentAuthRepositoryImpl @Inject constructor(
             val salt = pinHasher.generateSalt()
             val hash = pinHasher.hash(pin, salt)
             dataStore.updateData {
-                it.copy(releasePinHash = hash.toBase64(), releasePinSalt = salt.toBase64(), releaseLockout = StoredLockout())
+                it.withoutRelease().copy(releasePinHash = hash.toBase64(), releasePinSalt = salt.toBase64())
             }
             true
         }
     }
 
-    override suspend fun removeReleasePin() {
+    override fun createReleaseAuthenticator(): AuthenticatorSetup {
+        val secret = Totp.generateSecret()
+        return AuthenticatorSetup(
+            key = Totp.base32(secret),
+            uri = Totp.otpauthUri(secret, issuer = AUTHENTICATOR_ISSUER, account = AUTHENTICATOR_ACCOUNT),
+        )
+    }
+
+    override suspend fun enableReleaseAuthenticator(setup: AuthenticatorSetup, code: String): Boolean {
+        val secret = Totp.fromBase32(setup.key)
+        val counter = Totp.verify(secret, code, clock.currentTimeMillis(), lastUsedCounter = -1L) ?: return false
         mutex.withLock {
-            dataStore.updateData { it.copy(releasePinHash = null, releasePinSalt = null, releaseLockout = StoredLockout()) }
+            dataStore.updateData {
+                it.withoutRelease().copy(releaseTotpSecret = secret.toBase64(), releaseTotpLastCounter = counter)
+            }
         }
+        return true
+    }
+
+    override suspend fun removeRelease() {
+        mutex.withLock { dataStore.updateData { it.withoutRelease() } }
     }
 
     override suspend fun verifyReleasePin(pin: String): PinVerificationResult =
-        verifySecret(input = pin, kind = SecretKind.RELEASE_PIN)
+        verifySecret(input = pin, kind = SecretKind.RELEASE_PIN) { state ->
+            val totpSecret = state.releaseTotpSecret?.fromBase64()
+            if (totpSecret != null) {
+                Totp.verify(totpSecret, pin, clock.currentTimeMillis(), state.releaseTotpLastCounter)
+                    ?.let { counter -> state.copy(releaseTotpLastCounter = counter) }
+            } else {
+                state.takeIf { matchesHash(pin, SecretKind.RELEASE_PIN, it) }
+            }
+        }
 
     override suspend fun setupInitialPin(pin: String): RecoveryCode = mutex.withLock {
         check(!dataStore.data.first().isPinConfigured) { "A parent PIN is already configured" }
@@ -127,7 +155,21 @@ class ParentAuthRepositoryImpl @Inject constructor(
         return recoveryCode
     }
 
-    private suspend fun verifySecret(input: String, kind: SecretKind): PinVerificationResult {
+    private suspend fun matchesHash(input: String, kind: SecretKind, state: SecurityState): Boolean {
+        val hash = kind.hash(state)?.fromBase64()
+        val salt = kind.salt(state)?.fromBase64()
+        return hash != null && salt != null && pinHasher.verify(input, salt, hash)
+    }
+
+    /**
+     * Checks [input] against [kind] with its lockout. [accept] returns the state to store on a match
+     * (e.g. with a used one-time code recorded) or null for a wrong secret.
+     */
+    private suspend fun verifySecret(
+        input: String,
+        kind: SecretKind,
+        accept: suspend (SecurityState) -> SecurityState? = { state -> state.takeIf { matchesHash(input, kind, it) } },
+    ): PinVerificationResult {
         val events = mutableListOf<TamperEventType>()
         val result = mutex.withLock {
             var outcome: PinVerificationResult = PinVerificationResult.Invalid(LockoutPolicy.ATTEMPTS_PER_LEVEL)
@@ -143,12 +185,10 @@ class ParentAuthRepositoryImpl @Inject constructor(
                     return@updateData state
                 }
 
-                val hash = kind.hash(state)?.fromBase64()
-                val salt = kind.salt(state)?.fromBase64()
-                val matches = hash != null && salt != null && pinHasher.verify(input, salt, hash)
-                if (matches) {
+                val accepted = accept(state)
+                if (accepted != null) {
                     outcome = PinVerificationResult.Success
-                    return@updateData kind.withLockout(state, StoredLockout())
+                    return@updateData kind.withLockout(accepted, StoredLockout())
                 }
 
                 events += kind.failureEvent
@@ -219,6 +259,16 @@ class ParentAuthRepositoryImpl @Inject constructor(
 
     private companion object {
         const val PIN_RESET_WINDOW_MILLIS = 10 * 60 * 1_000L
+        const val AUTHENTICATOR_ISSUER = "InternetFreiheit"
+        const val AUTHENTICATOR_ACCOUNT = "Freigabe"
+
+        fun SecurityState.withoutRelease(): SecurityState = copy(
+            releasePinHash = null,
+            releasePinSalt = null,
+            releaseTotpSecret = null,
+            releaseTotpLastCounter = -1L,
+            releaseLockout = StoredLockout(),
+        )
 
         fun ByteArray.toBase64(): String = Base64.getEncoder().encodeToString(this)
 

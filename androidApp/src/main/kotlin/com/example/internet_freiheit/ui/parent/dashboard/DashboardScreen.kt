@@ -93,6 +93,10 @@ fun DashboardScreen(
             item { SectionTitle(stringResource(R.string.dashboard_today)) }
             item { TasksSummaryCard(uiState.today, onOpenTasks) }
             item { UsageCard(uiState.usage, onOpenProtection, onOpenApp) }
+            uiState.weeklyReport?.let { report ->
+                item { SectionTitle(stringResource(R.string.weekly_report_title)) }
+                item { WeeklyReportCard(report, onOpenApp) }
+            }
             item { SectionTitle(stringResource(R.string.dashboard_quick_modes)) }
             items(uiState.quickModes, key = { it.mode }) { mode ->
                 QuickModeCard(mode, onStartMode, onStopMode, onScheduleChange)
