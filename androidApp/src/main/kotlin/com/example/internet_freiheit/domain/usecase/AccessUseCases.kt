@@ -10,6 +10,7 @@ import com.example.internet_freiheit.domain.model.InstalledApp
 import com.example.internet_freiheit.domain.model.InternetPolicy
 import com.example.internet_freiheit.domain.repository.AppRuleRepository
 import com.example.internet_freiheit.domain.repository.BreakRepository
+import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
 import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.repository.ProtectionSettingsRepository
@@ -37,6 +38,7 @@ class EvaluateAppAccessUseCase @Inject constructor(
     private val getTaskEffect: GetTaskEffectUseCase,
     private val breaks: BreakRepository,
     private val clock: ClockSource,
+    private val clockIntegrity: ClockIntegrityRepository,
 ) {
     suspend operator fun invoke(packageName: String): AppAccessResult {
         val (app, context) = buildContext(packageName)
@@ -79,6 +81,7 @@ class EvaluateAppAccessUseCase @Inject constructor(
             tasks = getTaskEffect(),
             deviceAllowanceRemainingMillis = session.deviceAllowanceRemainingMillis(),
             breakState = breaks.currentState(),
+            clockChanged = clockIntegrity.clockChanged.value,
         )
     }
 

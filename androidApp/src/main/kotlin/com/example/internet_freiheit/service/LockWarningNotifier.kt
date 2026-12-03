@@ -44,7 +44,8 @@ class LockWarningNotifier @Inject constructor(
             is BlockReason.OutsideTimeWindow, BlockReason.NotAllowedToday -> R.string.lock_warning_reason_window
             is BlockReason.Bedtime -> R.string.lock_warning_reason_bedtime
             is BlockReason.ScreenBreak -> R.string.lock_warning_reason_break
-            is BlockReason.LearningMode, is BlockReason.Punishment, is BlockReason.TasksOpen, BlockReason.AppBlocked ->
+            is BlockReason.LearningMode, is BlockReason.Punishment, is BlockReason.TasksOpen, BlockReason.AppBlocked,
+            BlockReason.ClockChanged ->
                 R.string.lock_warning_reason_other
         },
     )

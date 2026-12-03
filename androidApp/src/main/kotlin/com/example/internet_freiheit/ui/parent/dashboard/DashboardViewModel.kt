@@ -9,6 +9,7 @@ import com.example.internet_freiheit.domain.model.QuickMode
 import com.example.internet_freiheit.domain.model.QuickModeState
 import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.domain.repository.AppRuleRepository
+import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
 import com.example.internet_freiheit.domain.repository.EnforcementController
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
 import com.example.internet_freiheit.domain.repository.ProtectionSettingsRepository
@@ -82,6 +83,8 @@ data class DashboardToday(
 )
 
 data class DashboardUiState(
+    /** The clock was set by hand; apps stay locked until the parent confirms the time. */
+    val clockChanged: Boolean = false,
     val today: DashboardToday = DashboardToday(),
     val quickModes: List<QuickModeUi> = emptyList(),
     val blockAllInternet: Boolean = false,
@@ -111,6 +114,7 @@ class DashboardViewModel @Inject constructor(
     observeTodayTasks: ObserveTodayTasksUseCase,
     private val getWeeklyReport: GetWeeklyReportUseCase,
     private val clock: ClockSource,
+    private val clockIntegrity: ClockIntegrityRepository,
 ) : ViewModel() {
 
     private val protectionStatus = MutableStateFlow<ProtectionStatus?>(null)
@@ -145,14 +149,15 @@ class DashboardViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<DashboardUiState> = combine(
-        combine(quickModesUi, today, ::Pair),
+        combine(quickModesUi, today, clockIntegrity.clockChanged, ::Triple),
         settingsRepository.settings,
         ruleRepository.observeRules(),
         protectionStatus,
         combine(usage, weeklyReport, ::Pair),
-    ) { (modes, today), settings, rules, status, (usageSnapshot, weekly) ->
+    ) { (modes, today, clockChanged), settings, rules, status, (usageSnapshot, weekly) ->
         val internetBlockedAppCount = rules.count { it.internetBlocked && !it.alwaysAllowed }
         DashboardUiState(
+            clockChanged = clockChanged,
             today = today,
             quickModes = modes,
             blockAllInternet = settings.blockAllInternet,
@@ -170,6 +175,9 @@ class DashboardViewModel @Inject constructor(
     }
 
     fun endAllowance() = endSpecialAllowance()
+
+    /** The parent checked the device time; apps follow their normal rules again. */
+    fun confirmClock() = clockIntegrity.clear()
 
     fun startMode(mode: QuickMode, durationMillis: Long?) {
         viewModelScope.launch {

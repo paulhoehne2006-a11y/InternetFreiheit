@@ -120,7 +120,7 @@ fun SetupScreen(
                     modifier = Modifier.weight(1f),
                 ) { step ->
                     when (step) {
-                        SetupStep.Welcome -> WelcomeStep(onCreatePin)
+                        SetupStep.Welcome -> WelcomeStep(uiState.protectedDataWasReset, onCreatePin)
                         is SetupStep.Permission -> PermissionStep(
                             item = step.item,
                             granted = uiState.status?.let(step.item.isGranted) == true,
@@ -196,7 +196,7 @@ private fun StepLayout(
 }
 
 @Composable
-private fun WelcomeStep(onCreatePin: () -> Unit) {
+private fun WelcomeStep(protectedDataWasReset: Boolean, onCreatePin: () -> Unit) {
     StepLayout(
         icon = Icons.Outlined.Shield,
         iconContainer = MaterialTheme.colorScheme.primaryContainer,
@@ -208,6 +208,13 @@ private fun WelcomeStep(onCreatePin: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.padding(top = 8.dp).fillMaxWidth(),
             ) {
+                if (protectedDataWasReset) {
+                    Text(
+                        text = stringResource(R.string.setup_data_reset_notice),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 WelcomePoint(Icons.Outlined.Password, stringResource(R.string.setup_welcome_point_pin))
                 WelcomePoint(Icons.Outlined.Shield, stringResource(R.string.setup_welcome_point_permissions))
                 WelcomePoint(Icons.Outlined.Apps, stringResource(R.string.setup_welcome_point_rules))

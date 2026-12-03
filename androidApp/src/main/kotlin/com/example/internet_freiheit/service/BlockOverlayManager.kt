@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.internet_freiheit.MainActivity
 import com.example.internet_freiheit.domain.model.AccessDecision
 import com.example.internet_freiheit.domain.model.BlockReason
+import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
 import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.usecase.AppAccessResult
@@ -28,6 +29,7 @@ import com.example.internet_freiheit.ui.block.BlockTarget
 import com.example.internet_freiheit.ui.common.formatClockTime
 import com.example.internet_freiheit.ui.theme.InternetFreiheitTheme
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +39,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -67,6 +70,7 @@ class BlockOverlayManager @Inject constructor(
     observeReleasePinConfigured: ObserveReleasePinConfiguredUseCase,
     private val redeemSpecialAllowance: RedeemSpecialAllowanceUseCase,
     private val lockWarning: LockWarningNotifier,
+    clockIntegrity: ClockIntegrityRepository,
 ) : BlockOverlayActions {
 
     private val errorHandler = CoroutineExceptionHandler { _, e -> Log.w(TAG, "Overlay task failed", e) }
@@ -102,6 +106,14 @@ class BlockOverlayManager @Inject constructor(
         scope.launch {
             // The overlay was removed while the screen was off; re-check as soon as the device is unlocked.
             screenState.userPresent.collect { foregroundPackage?.let(::handleForeground) }
+        }
+        scope.launch {
+            // A hand-set clock locks the app in front at once; a parent's confirmation unlocks it.
+            clockIntegrity.clockChanged.drop(1).collect {
+                val packageName = foregroundPackage ?: return@collect
+                evaluationJob?.cancel()
+                handleForeground(packageName)
+            }
         }
     }
 
@@ -167,7 +179,16 @@ class BlockOverlayManager @Inject constructor(
         evaluationJob?.cancel()
         evaluationJob = scope.launch {
             while (foregroundPackage == packageName && screenState.interactive.value) {
-                val result = evaluateAppAccess(packageName)
+                val result = try {
+                    evaluateAppAccess(packageName)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Keep watching the app (and any overlay already shown) instead of giving up on it.
+                    Log.w(TAG, "Evaluating $packageName failed, retrying", e)
+                    delay(MIN_RECHECK_MILLIS)
+                    continue
+                }
                 if (foregroundPackage != packageName || !screenState.interactive.value) return@launch
                 var next = result.recheckInMillis
                 if (result.decision is AccessDecision.Blocked) {

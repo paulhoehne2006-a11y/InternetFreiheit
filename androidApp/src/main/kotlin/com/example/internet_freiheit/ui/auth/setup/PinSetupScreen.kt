@@ -124,6 +124,7 @@ fun PinSetupScreen(
             } else when (error) {
                 PinSetupError.Mismatch -> stringResource(R.string.pin_setup_error_mismatch)
                 PinSetupError.SaveFailed -> stringResource(R.string.pin_setup_error_save_failed)
+                PinSetupError.TooSimple -> stringResource(R.string.pin_setup_error_too_simple)
                 is PinSetupError.WrongCurrentPin -> pluralStringResource(
                     R.plurals.pin_lock_wrong_pin,
                     error.attemptsBeforeLockout,

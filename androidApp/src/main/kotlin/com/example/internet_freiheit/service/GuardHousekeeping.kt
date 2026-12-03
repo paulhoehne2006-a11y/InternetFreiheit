@@ -2,9 +2,12 @@ package com.example.internet_freiheit.service
 
 import android.content.Context
 import android.os.SystemClock
+import android.provider.Settings
 import com.example.internet_freiheit.data.system.GuardStateStore
 import com.example.internet_freiheit.domain.model.RewardPolicy
 import com.example.internet_freiheit.domain.model.TamperEventType
+import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
+import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.repository.ProtectionStatusRepository
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
 import com.example.internet_freiheit.domain.repository.TaskRepository
@@ -30,12 +33,17 @@ class GuardHousekeeping @Inject constructor(
     private val maintainQuickModeTimers: MaintainQuickModeTimersUseCase,
     private val protectionStatus: ProtectionStatusRepository,
     private val tasks: TaskRepository,
+    private val clockIntegrity: ClockIntegrityRepository,
+    private val session: ParentSessionRepository,
 ) {
     private val mutex = Mutex()
 
     /**
      * Records that the guard is alive. Detects interruptions of the guard (uptime excludes deep sleep,
      * so a sleeping device is no interruption) and jumps of the system clock.
+     *
+     * A clock set by hand (automatic time off, no parent present) locks the apps until a parent
+     * confirms the time. Time zone changes, e.g. on holiday, only get logged.
      */
     suspend fun heartbeat() = mutex.withLock {
         val uptime = SystemClock.uptimeMillis()
@@ -51,8 +59,11 @@ class GuardHousekeeping @Inject constructor(
             val jump = wallOffset - last.wallClockOffsetMillis
             if (abs(jump) > TIME_JUMP_THRESHOLD_MILLIS) {
                 tamperLog.log(TamperEventType.SYSTEM_TIME_CHANGED, (if (jump > 0) "+" else "−") + context.resources.durationText(abs(jump)))
+                if (!isAutoTimeEnabled() && !session.isUnlocked.value && !session.hasSettingsAccess()) clockIntegrity.markChanged()
             }
         }
+        // The network time is trusted again, so there is nothing left to confirm.
+        if (clockIntegrity.clockChanged.value && isAutoTimeEnabled()) clockIntegrity.clear()
         val zone = ZoneId.systemDefault().id
         val lastZone = stateStore.lastTimeZoneId
         if (lastZone != null && lastZone != zone) {
@@ -62,23 +73,31 @@ class GuardHousekeeping @Inject constructor(
         stateStore.writeHeartbeat(GuardStateStore.Heartbeat(uptime, bootCount, wallOffset))
     }
 
-    /** Regular maintenance pass of the running guard. */
+    /**
+     * Regular maintenance pass of the running guard. Restarts the VPN within a minute if it was
+     * disconnected (e.g. from the system's VPN settings or notification).
+     */
     suspend fun runTick() {
         heartbeat()
         maintainQuickModeTimers()
         checkAccessibilityService()
+        if (stateStore.protectedDataResetLogPending) {
+            tamperLog.log(TamperEventType.PROTECTED_DATA_RESET)
+            stateStore.protectedDataResetLogPending = false
+        }
+        if (!InternetBlockerVpnService.isTunnelUp) InternetBlockerVpnService.reconcile(context)
     }
 
-    /**
-     * [runTick] plus restarting the VPN if it was stopped. Rule changes already update the VPN
-     * directly, so this only runs at start, after boot and from the 15-minute watchdog.
-     */
+    /** [runTick] plus pruning old history and re-applying the VPN policy; runs at start, after boot and from the watchdog. */
     suspend fun runFullMaintenance() {
         runTick()
         val today = clock.today()
         tasks.deleteHistoryBefore(cutoff = today.minusDays(RewardPolicy.HISTORY_DAYS), today = today)
         InternetBlockerVpnService.reconcile(context)
     }
+
+    private fun isAutoTimeEnabled(): Boolean =
+        Settings.Global.getInt(context.contentResolver, Settings.Global.AUTO_TIME, 1) == 1
 
     private suspend fun checkAccessibilityService() {
         val enabled = protectionStatus.currentStatus().accessibilityServiceEnabled

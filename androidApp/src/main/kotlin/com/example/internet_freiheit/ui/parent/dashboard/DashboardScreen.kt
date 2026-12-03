@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.GppGood
 import androidx.compose.material.icons.outlined.GppMaybe
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.FilledTonalButton
@@ -37,6 +38,8 @@ import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.ui.common.formatClockTime
 import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun DashboardTab(
@@ -53,6 +56,7 @@ fun DashboardTab(
         onOpenProtection = onOpenProtection,
         onOpenApp = onOpenApp,
         onEndAllowance = viewModel::endAllowance,
+        onConfirmClock = viewModel::confirmClock,
         onOpenTasks = onOpenTasks,
         onStartMode = viewModel::startMode,
         onStopMode = viewModel::stopMode,
@@ -67,6 +71,7 @@ fun DashboardScreen(
     onOpenProtection: () -> Unit,
     onOpenApp: (String) -> Unit,
     onEndAllowance: () -> Unit,
+    onConfirmClock: () -> Unit,
     onOpenTasks: () -> Unit,
     onStartMode: (QuickMode, Long?) -> Unit,
     onStopMode: (QuickMode) -> Unit,
@@ -81,6 +86,7 @@ fun DashboardScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (uiState.clockChanged) item { ClockChangedCard(onConfirmClock) }
             // Problems first; a calm confirmation only when there is nothing to fix.
             if (uiState.warnings.isEmpty()) {
                 if (uiState.protectionStatus != null) item { ProtectionCompleteCard(onOpenProtection) }
@@ -129,6 +135,26 @@ private fun ProtectionCompleteCard(onOpenProtection: () -> Unit) {
         modifier = Modifier.clickable(onClick = onOpenProtection),
         trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
     )
+}
+
+@Composable
+private fun ClockChangedCard(onConfirm: () -> Unit) {
+    val colors = InternetFreiheitThemeExtras.statusColors
+    SectionCard(
+        icon = Icons.Outlined.Schedule,
+        title = stringResource(R.string.clock_changed_title),
+        // Date and time, as a wrong date is just as much of a problem as a wrong hour.
+        subtitle = stringResource(
+            R.string.clock_changed_body,
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()),
+        ),
+        iconContainerColor = colors.blockedContainer,
+        iconContentColor = colors.onBlockedContainer,
+    ) {
+        FilledTonalButton(onClick = onConfirm, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.clock_changed_confirm))
+        }
+    }
 }
 
 @Composable

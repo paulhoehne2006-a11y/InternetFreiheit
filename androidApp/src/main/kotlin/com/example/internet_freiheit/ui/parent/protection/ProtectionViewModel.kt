@@ -91,6 +91,10 @@ class ProtectionViewModel @Inject constructor(
         if (dialog.isSaving) return
         when {
             !PinPolicy.isValidPin(pin) -> return
+            PinPolicy.isTrivialPin(pin) -> {
+                _releasePinDialog.value = dialog.copy(error = ReleasePinError.TOO_SIMPLE)
+                return
+            }
             pin != repeated -> {
                 _releasePinDialog.value = dialog.copy(error = ReleasePinError.MISMATCH)
                 return
@@ -132,7 +136,7 @@ class ProtectionViewModel @Inject constructor(
     }
 }
 
-enum class ReleasePinError { MISMATCH, SAME_AS_PARENT_PIN }
+enum class ReleasePinError { MISMATCH, SAME_AS_PARENT_PIN, TOO_SIMPLE }
 
 data class ReleasePinDialogState(
     val isSaving: Boolean = false,

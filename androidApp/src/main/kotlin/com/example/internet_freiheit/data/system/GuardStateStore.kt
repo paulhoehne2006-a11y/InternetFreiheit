@@ -1,7 +1,9 @@
 package com.example.internet_freiheit.data.system
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.example.internet_freiheit.domain.model.BreakSnapshot
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,6 +51,52 @@ class GuardStateStore @Inject constructor(
         get() = prefs.getString(KEY_TIME_ZONE, null)
         set(value) = prefs.edit { putString(KEY_TIME_ZONE, value) }
 
+    /**
+     * Called when stored protection data could not be read and was replaced by defaults: logged once
+     * by the guard and explained on the setup screen.
+     */
+    fun markProtectedDataReset() {
+        prefs.edit(commit = true) {
+            putBoolean(KEY_DATA_RESET_LOG_PENDING, true)
+            putBoolean(KEY_DATA_RESET_NOTICE, true)
+        }
+    }
+
+    var protectedDataResetLogPending: Boolean
+        get() = prefs.getBoolean(KEY_DATA_RESET_LOG_PENDING, false)
+        set(value) = prefs.edit { putBoolean(KEY_DATA_RESET_LOG_PENDING, value) }
+
+    var protectedDataResetNotice: Boolean
+        get() = prefs.getBoolean(KEY_DATA_RESET_NOTICE, false)
+        set(value) = prefs.edit { putBoolean(KEY_DATA_RESET_NOTICE, value) }
+
+    fun readBreakSnapshot(): BreakSnapshot? {
+        if (!prefs.contains(KEY_BREAK_BOOT_COUNT)) return null
+        return BreakSnapshot(
+            bootCount = prefs.getInt(KEY_BREAK_BOOT_COUNT, -1),
+            sessionStartElapsed = prefs.getLongOrNull(KEY_BREAK_START_ELAPSED),
+            screenOffElapsed = prefs.getLongOrNull(KEY_BREAK_OFF_ELAPSED),
+            sessionStartWall = prefs.getLongOrNull(KEY_BREAK_START_WALL),
+            screenOffWall = prefs.getLongOrNull(KEY_BREAK_OFF_WALL),
+        )
+    }
+
+    fun writeBreakSnapshot(snapshot: BreakSnapshot) {
+        prefs.edit {
+            putInt(KEY_BREAK_BOOT_COUNT, snapshot.bootCount)
+            putLongOrRemove(KEY_BREAK_START_ELAPSED, snapshot.sessionStartElapsed)
+            putLongOrRemove(KEY_BREAK_OFF_ELAPSED, snapshot.screenOffElapsed)
+            putLongOrRemove(KEY_BREAK_START_WALL, snapshot.sessionStartWall)
+            putLongOrRemove(KEY_BREAK_OFF_WALL, snapshot.screenOffWall)
+        }
+    }
+
+    private fun SharedPreferences.getLongOrNull(key: String): Long? = if (contains(key)) getLong(key, 0L) else null
+
+    private fun SharedPreferences.Editor.putLongOrRemove(key: String, value: Long?) {
+        if (value == null) remove(key) else putLong(key, value)
+    }
+
     private companion object {
         const val PREFS_NAME = "guard_state"
         const val KEY_UPTIME = "heartbeat_uptime"
@@ -57,5 +105,12 @@ class GuardStateStore @Inject constructor(
         const val KEY_ACCESSIBILITY_ENABLED = "accessibility_enabled"
         const val KEY_TIME_ZONE = "time_zone"
         const val KEY_VPN_LOCKDOWN = "vpn_lockdown"
+        const val KEY_DATA_RESET_LOG_PENDING = "data_reset_log_pending"
+        const val KEY_DATA_RESET_NOTICE = "data_reset_notice"
+        const val KEY_BREAK_BOOT_COUNT = "break_boot_count"
+        const val KEY_BREAK_START_ELAPSED = "break_start_elapsed"
+        const val KEY_BREAK_OFF_ELAPSED = "break_off_elapsed"
+        const val KEY_BREAK_START_WALL = "break_start_wall"
+        const val KEY_BREAK_OFF_WALL = "break_off_wall"
     }
 }

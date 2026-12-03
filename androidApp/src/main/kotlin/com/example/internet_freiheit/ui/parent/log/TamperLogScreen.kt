@@ -159,6 +159,7 @@ private fun TamperEventType.labelRes(): Int = when (this) {
     TamperEventType.SPECIAL_ALLOWANCE_GRANTED -> R.string.tamper_special_allowance_granted
     TamperEventType.REMOTE_COMMAND -> R.string.tamper_remote_command
     TamperEventType.REMOTE_COMMAND_REJECTED -> R.string.tamper_remote_command_rejected
+    TamperEventType.PROTECTED_DATA_RESET -> R.string.tamper_protected_data_reset
 }
 
 private fun TamperEventType.icon(): ImageVector = when (this) {
@@ -175,5 +176,5 @@ private fun TamperEventType.icon(): ImageVector = when (this) {
     TamperEventType.WRONG_RELEASE_PIN -> Icons.Outlined.Lock
     TamperEventType.SPECIAL_ALLOWANCE_GRANTED -> Icons.Outlined.LockOpen
     TamperEventType.REMOTE_COMMAND -> Icons.Outlined.PhoneIphone
-    TamperEventType.REMOTE_COMMAND_REJECTED -> Icons.Outlined.WarningAmber
+    TamperEventType.REMOTE_COMMAND_REJECTED, TamperEventType.PROTECTED_DATA_RESET -> Icons.Outlined.WarningAmber
 }

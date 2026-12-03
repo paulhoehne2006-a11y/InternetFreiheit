@@ -29,6 +29,8 @@ class UsageRepositoryImpl @Inject constructor(
     private var cachedTotals: Map<String, Long> = emptyMap()
     private var cachedAtElapsed: Long = Long.MIN_VALUE
     private var cachedDayStart: Long = Long.MIN_VALUE
+    private val foregroundMutex = Mutex()
+    private val foregroundTracker = ForegroundTracker()
 
     override fun hasUsageAccess(): Boolean {
         val mode = appOps.checkOpNoThrow(
@@ -61,27 +63,22 @@ class UsageRepositoryImpl @Inject constructor(
 
     override suspend fun currentForegroundPackage(): String? {
         if (!hasUsageAccess()) return null
-        return withContext(Dispatchers.IO) {
-            val end = clock.currentTimeMillis()
-            val events = usageStatsManager.queryEvents(end - FOREGROUND_LOOKBACK_MILLIS, end) ?: return@withContext null
-            val event = UsageEvents.Event()
-            var currentKey: String? = null
-            var currentPackage: String? = null
-            while (events.hasNextEvent()) {
-                events.getNextEvent(event)
-                val key = "${event.packageName}/${event.className}"
-                when (event.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED -> {
-                        currentKey = key
-                        currentPackage = event.packageName
-                    }
-                    UsageEvents.Event.ACTIVITY_PAUSED -> if (key == currentKey) {
-                        currentKey = null
-                        currentPackage = null
+        return foregroundMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val end = clock.currentTimeMillis()
+                val events = usageStatsManager.queryEvents(foregroundTracker.windowStart(end), end)
+                    ?: return@withContext foregroundTracker.currentPackage
+                val event = UsageEvents.Event()
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(event)
+                    when (event.eventType) {
+                        UsageEvents.Event.ACTIVITY_RESUMED -> foregroundTracker.onResumed(event.packageName, event.className)
+                        UsageEvents.Event.ACTIVITY_PAUSED -> foregroundTracker.onPaused(event.packageName, event.className)
                     }
                 }
+                foregroundTracker.completed(end)
+                foregroundTracker.currentPackage
             }
-            currentPackage
         }
     }
 
@@ -124,6 +121,5 @@ class UsageRepositoryImpl @Inject constructor(
 
     private companion object {
         const val CACHE_TTL_MILLIS = 15_000L
-        const val FOREGROUND_LOOKBACK_MILLIS = 30 * 60 * 1_000L
     }
 }

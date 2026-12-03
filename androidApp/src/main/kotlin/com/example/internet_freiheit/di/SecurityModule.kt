@@ -9,6 +9,7 @@ import com.example.internet_freiheit.data.security.EncryptedJsonSerializer
 import com.example.internet_freiheit.data.security.KeystoreCipher
 import com.example.internet_freiheit.data.security.SecurityState
 import com.example.internet_freiheit.data.settings.StoredProtectionSettings
+import com.example.internet_freiheit.data.system.GuardStateStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -27,9 +28,14 @@ object SecurityModule {
     fun provideSecurityStateDataStore(
         @ApplicationContext context: Context,
         cipher: KeystoreCipher,
+        guardState: GuardStateStore,
     ): DataStore<SecurityState> = DataStoreFactory.create(
         serializer = EncryptedJsonSerializer(cipher, SecurityState.serializer(), SecurityState()),
-        corruptionHandler = ReplaceFileCorruptionHandler { SecurityState() },
+        // Unreadable data (e.g. a lost Keystore key) cannot be recovered; reset it, but never silently.
+        corruptionHandler = ReplaceFileCorruptionHandler {
+            guardState.markProtectedDataReset()
+            SecurityState()
+        },
         produceFile = { context.dataStoreFile(SECURITY_STATE_FILE) },
     )
 
@@ -38,9 +44,13 @@ object SecurityModule {
     fun provideProtectionSettingsDataStore(
         @ApplicationContext context: Context,
         cipher: KeystoreCipher,
+        guardState: GuardStateStore,
     ): DataStore<StoredProtectionSettings> = DataStoreFactory.create(
         serializer = EncryptedJsonSerializer(cipher, StoredProtectionSettings.serializer(), StoredProtectionSettings()),
-        corruptionHandler = ReplaceFileCorruptionHandler { StoredProtectionSettings() },
+        corruptionHandler = ReplaceFileCorruptionHandler {
+            guardState.markProtectedDataReset()
+            StoredProtectionSettings()
+        },
         produceFile = { context.dataStoreFile(PROTECTION_SETTINGS_FILE) },
     )
 }

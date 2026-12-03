@@ -109,6 +109,7 @@ internal fun ReleasePinDialog(
     val error = when (state.error) {
         ReleasePinError.MISMATCH -> stringResource(R.string.release_pin_mismatch)
         ReleasePinError.SAME_AS_PARENT_PIN -> stringResource(R.string.release_pin_same_as_parent)
+        ReleasePinError.TOO_SIMPLE -> stringResource(R.string.pin_setup_error_too_simple)
         null -> null
     }
 

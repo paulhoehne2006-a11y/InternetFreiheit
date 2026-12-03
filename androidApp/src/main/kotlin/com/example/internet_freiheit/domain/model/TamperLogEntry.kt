@@ -22,6 +22,9 @@ enum class TamperEventType {
 
     /** A message on the remote topic was rejected (forged, expired or replayed). */
     REMOTE_COMMAND_REJECTED,
+
+    /** Stored PIN or protection settings were unreadable and had to be reset. */
+    PROTECTED_DATA_RESET,
 }
 
 data class TamperLogEntry(

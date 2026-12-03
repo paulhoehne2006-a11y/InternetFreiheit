@@ -25,6 +25,8 @@ data class AccessContext(
     /** Remaining time of a device-wide special allowance (release PIN); 0 = none. */
     val deviceAllowanceRemainingMillis: Long = 0L,
     val breakState: BreakState = BreakState.NONE,
+    /** The system clock was set by hand and no parent has confirmed it yet. */
+    val clockChanged: Boolean = false,
 ) {
     val hasTemporaryAllowance: Boolean
         get() = allowanceRemainingMillis > 0L
@@ -37,7 +39,7 @@ data class AccessContext(
  * Decides whether an app may be used right now.
  *
  * Precedence: essential apps → special device allowance → parent's temporary allowance → whitelist
- * → punishment → bedtime → learning mode → screen break → open required tasks → per-app access mode/time window
+ * → manually changed clock → punishment → bedtime → learning mode → screen break → open required tasks → per-app access mode/time window
  * → daily limit (raised by confirmed bonus tasks).
  */
 object AccessPolicyEngine {
@@ -56,6 +58,8 @@ object AccessPolicyEngine {
         if (context.isEssential || context.hasDeviceAllowance || context.hasTemporaryAllowance || rule.alwaysAllowed) {
             return AccessDecision.Allowed
         }
+        // Every rule below depends on the clock; a hand-set clock could unlock anything.
+        if (context.clockChanged) return AccessDecision.Blocked(BlockReason.ClockChanged)
 
         val active = QuickModeEvaluator.activeModes(context.quickModes, context.time)
         active[QuickMode.PUNISHMENT]?.let {

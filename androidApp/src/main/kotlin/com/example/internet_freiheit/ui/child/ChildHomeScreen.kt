@@ -458,6 +458,7 @@ private fun blockedText(app: AppTodayStatus): String = when (val reason = (app.d
     is BlockReason.Punishment -> stringResource(R.string.child_reason_punishment)
     is BlockReason.TasksOpen -> stringResource(R.string.child_reason_tasks)
     is BlockReason.ScreenBreak -> stringResource(R.string.child_reason_break)
+    BlockReason.ClockChanged -> stringResource(R.string.child_reason_clock_changed)
     BlockReason.AppBlocked, null -> stringResource(R.string.child_reason_blocked)
 }
 

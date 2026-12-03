@@ -28,6 +28,7 @@
     <string name="pin_setup_confirm_subtitle">Gib die PIN zur Bestätigung erneut ein.</string>
     <string name="pin_setup_saving">PIN wird sicher gespeichert …</string>
     <string name="pin_setup_error_mismatch">Die PINs stimmen nicht überein. Bitte erneut festlegen.</string>
+    <string name="pin_setup_error_too_simple">Diese PIN ist zu leicht zu erraten (z. B. 1111 oder 1234). Bitte wähle eine andere.</string>
     <string name="pin_setup_error_save_failed">Die PIN konnte nicht gespeichert werden. Bitte erneut versuchen.</string>
     <string name="pin_change_current_title">Aktuelle PIN eingeben</string>
     <string name="pin_change_current_subtitle">Bestätige zuerst deine aktuelle Eltern-PIN.</string>
@@ -529,4 +530,16 @@ Schlüssel: %2$s</string>
     <string name="remote_notify_test">Test-Nachricht angekommen. Die Fernsteuerung funktioniert.</string>
     <string name="tamper_remote_command">Befehl vom Eltern-Handy</string>
     <string name="tamper_remote_command_rejected">Ungültiger Fernbefehl abgelehnt</string>
+
+    <!-- Hand-set clock -->
+    <string name="block_title_clock_changed">Die Uhrzeit wurde verstellt</string>
+    <string name="block_body_clock_changed">Apps sind gesperrt, bis deine Eltern die Uhrzeit geprüft haben. Stell die automatische Uhrzeit wieder ein oder frag deine Eltern.</string>
+    <string name="child_reason_clock_changed">Uhrzeit verstellt</string>
+    <string name="clock_changed_title">Uhrzeit wurde von Hand verstellt</string>
+    <string name="clock_changed_body">Bis du die Uhrzeit bestätigst, sind alle Apps außer den immer erlaubten gesperrt. Aktuelle Gerätezeit: %1$s. Stimmt sie nicht, stelle sie zuerst richtig oder schalte die automatische Uhrzeit ein.</string>
+    <string name="clock_changed_confirm">Uhrzeit stimmt, Apps freigeben</string>
+
+    <!-- Reset of unreadable protection data -->
+    <string name="tamper_protected_data_reset">Schutzdaten waren unlesbar und wurden zurückgesetzt</string>
+    <string name="setup_data_reset_notice">Die gespeicherte Eltern-PIN und die Schutzeinstellungen konnten nicht gelesen werden und wurden zurückgesetzt. Bitte richte alles neu ein. Im Protokoll ist das vermerkt.</string>
 </resources>

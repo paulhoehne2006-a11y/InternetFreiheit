@@ -91,6 +91,7 @@ class InternetBlockerVpnService : VpnService() {
             val newTunnel = establishTunnel(policy) ?: return@withLock
             closeTunnel()
             tunnel = newTunnel
+            isTunnelUp = true
             startDrain(newTunnel)
             appliedPolicy = policy
         }
@@ -183,6 +184,7 @@ class InternetBlockerVpnService : VpnService() {
             Log.w(TAG, "Closing tunnel failed", e)
         }
         tunnel = null
+        isTunnelUp = false
     }
 
     companion object {
@@ -191,6 +193,11 @@ class InternetBlockerVpnService : VpnService() {
         private const val TUN_ADDRESS_V6 = "fdcf:7e2b:52a1::1"
         private const val MTU = 1500
         private const val ALLOWANCE_END_SLACK_MILLIS = 500L
+
+        /** True while a tunnel of this process is established; lets the guard restart a lost VPN quickly. */
+        @Volatile
+        var isTunnelUp: Boolean = false
+            private set
 
         /** Starts or updates the VPN if the user has granted VPN permission. */
         fun reconcile(context: Context) {

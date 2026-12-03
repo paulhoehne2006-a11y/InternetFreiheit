@@ -7,6 +7,16 @@ object PinPolicy {
     const val AUTHENTICATOR_CODE_LENGTH = 6
 
     fun isValidPin(pin: String): Boolean = pin.length == PIN_LENGTH && pin.all(Char::isDigit)
+
+    /** Easily guessed PINs (1111, 1234, 9876, …), refused when a new PIN is chosen. */
+    fun isTrivialPin(pin: String): Boolean {
+        if (pin.length < 2) return true
+        val steps = pin.zipWithNext { a, b -> b - a }.toSet()
+        return steps == setOf(0) || steps == setOf(1) || steps == setOf(-1)
+    }
+
+    /** A PIN that may be chosen as new parent or release PIN. */
+    fun isAcceptableNewPin(pin: String): Boolean = isValidPin(pin) && !isTrivialPin(pin)
 }
 
 /** Exponential lockout after repeated wrong PIN or recovery code attempts. */

@@ -313,6 +313,7 @@ private fun blockTitle(uiState: BlockOverlayState): String {
             stringResource(R.string.block_title_punishment)
         }
         is BlockReason.TasksOpen -> stringResource(R.string.block_title_tasks)
+        BlockReason.ClockChanged -> stringResource(R.string.block_title_clock_changed)
         is BlockReason.ScreenBreak -> if (end != null) {
             stringResource(R.string.block_title_break_until, end)
         } else {
@@ -332,10 +333,11 @@ private fun blockBody(reason: BlockReason?): String = when (reason) {
     is BlockReason.Punishment -> stringResource(R.string.block_body_punishment)
     is BlockReason.TasksOpen -> pluralStringResource(R.plurals.block_body_tasks, reason.openCount, reason.openCount)
     is BlockReason.ScreenBreak -> stringResource(R.string.block_body_break)
+    BlockReason.ClockChanged -> stringResource(R.string.block_body_clock_changed)
 }
 
 private fun BlockReason?.icon(): ImageVector = when (this) {
-    is BlockReason.OutsideTimeWindow, BlockReason.NotAllowedToday -> Icons.Outlined.Schedule
+    is BlockReason.OutsideTimeWindow, BlockReason.NotAllowedToday, BlockReason.ClockChanged -> Icons.Outlined.Schedule
     is BlockReason.DailyLimitReached -> Icons.Outlined.HourglassBottom
     is BlockReason.LearningMode -> Icons.AutoMirrored.Outlined.MenuBook
     is BlockReason.Bedtime -> Icons.Outlined.Bedtime

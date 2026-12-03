@@ -267,4 +267,13 @@ class PolicyEngineTest {
         val next = AccessPolicyEngine.nextChangeInMillis(context(rule(), deviceAllowanceMillis = 90_000L))
         assertTrue("expected <= 90s, was $next", next <= 90_000L)
     }
+
+    @Test
+    fun handSetClockLocksEverythingButWhitelistAndAllowances() {
+        val locked = context(rule(category = AppCategory.LEARNING)).copy(clockChanged = true)
+        assertEquals(AccessDecision.Blocked(BlockReason.ClockChanged), AccessPolicyEngine.evaluate(locked))
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(locked.copy(rule = rule(alwaysAllowed = true))))
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(locked.copy(isEssential = true)))
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(locked.copy(deviceAllowanceRemainingMillis = 60_000L)))
+    }
 }

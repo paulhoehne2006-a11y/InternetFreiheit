@@ -15,6 +15,17 @@ data class BreakState(
     }
 }
 
+/** Stored screen session, so a restart of the app or the device does not reset the break timer. */
+data class BreakSnapshot(
+    val bootCount: Int,
+    val sessionStartElapsed: Long?,
+    val screenOffElapsed: Long?,
+    val sessionStartWall: Long?,
+    val screenOffWall: Long?,
+)
+
+data class RestoredSession(val sessionStartElapsed: Long?, val screenOffElapsed: Long?)
+
 /**
  * Screen breaks: after [USE_MILLIS] of continuous screen time, distracting apps pause for
  * [BREAK_MILLIS]. The screen being off for [RESET_OFF_MILLIS] or longer starts a new session.
@@ -23,6 +34,24 @@ object BreakPolicy {
     const val USE_MILLIS = 45 * 60_000L
     const val BREAK_MILLIS = 10 * 60_000L
     const val RESET_OFF_MILLIS = 5 * 60_000L
+
+    /**
+     * Session start and screen-off time of [snapshot] as elapsedRealtime of the current boot. Within
+     * the same boot they are taken over as they are; after a reboot they are carried over by the wall
+     * clock, so switching the phone off and on does not start a new session.
+     */
+    fun restore(snapshot: BreakSnapshot, bootCount: Int, nowElapsed: Long, nowWall: Long): RestoredSession {
+        // An unknown boot count (-1) cannot tell boots apart, so only the wall clock is trusted then.
+        if (bootCount >= 0 && snapshot.bootCount == bootCount) return RestoredSession(snapshot.sessionStartElapsed, snapshot.screenOffElapsed)
+        val startWall = snapshot.sessionStartWall ?: return RestoredSession(null, null)
+        // Without a recorded screen-off the device died while in use: its downtime is unknown.
+        val offWall = snapshot.screenOffWall ?: return RestoredSession(null, null)
+        if (offWall > nowWall || startWall > offWall) return RestoredSession(null, null)
+        return RestoredSession(
+            sessionStartElapsed = nowElapsed - (nowWall - startWall),
+            screenOffElapsed = nowElapsed - (nowWall - offWall),
+        )
+    }
 
     /** Repeats use and break phases from [sessionStartElapsed] on. */
     fun state(sessionStartElapsed: Long?, nowElapsed: Long): BreakState {

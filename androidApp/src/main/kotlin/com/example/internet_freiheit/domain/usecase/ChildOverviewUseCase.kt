@@ -14,6 +14,7 @@ import com.example.internet_freiheit.domain.model.QuickModeState
 import com.example.internet_freiheit.domain.model.TaskEffect
 import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.domain.repository.BreakRepository
+import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
 import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.repository.QuickModeRepository
@@ -56,6 +57,7 @@ object ChildOverviewCalculator {
         tasks: TaskEffect = TaskEffect.NONE,
         deviceAllowanceRemaining: Long = 0L,
         breakState: BreakState = BreakState.NONE,
+        clockChanged: Boolean = false,
     ): ChildOverview {
         val statuses = apps
             .filterNot { it.isEssential }
@@ -73,6 +75,7 @@ object ChildOverviewCalculator {
                     tasks = tasks,
                     deviceAllowanceRemainingMillis = deviceAllowanceRemaining,
                     breakState = breakState,
+                    clockChanged = clockChanged,
                 )
                 val limit = AccessPolicyEngine.effectiveDailyLimitMinutes(rule.dailyLimitFor(time.isWeekend), tasks)
                 AppTodayStatus(
@@ -109,6 +112,7 @@ class GetChildOverviewUseCase @Inject constructor(
     private val getTaskEffect: GetTaskEffectUseCase,
     private val breaks: BreakRepository,
     private val clock: ClockSource,
+    private val clockIntegrity: ClockIntegrityRepository,
 ) {
     suspend operator fun invoke(): ChildOverview = ChildOverviewCalculator.calculate(
         apps = installedApps.getLaunchableApps(),
@@ -120,5 +124,6 @@ class GetChildOverviewUseCase @Inject constructor(
         tasks = getTaskEffect(),
         deviceAllowanceRemaining = session.deviceAllowanceRemainingMillis(),
         breakState = breaks.currentState(),
+        clockChanged = clockIntegrity.clockChanged.value,
     )
 }

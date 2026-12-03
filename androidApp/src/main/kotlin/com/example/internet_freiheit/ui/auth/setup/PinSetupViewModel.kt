@@ -27,6 +27,9 @@ sealed interface PinSetupError {
 
     data object SaveFailed : PinSetupError
 
+    /** Easily guessed PIN such as 1111 or 1234. */
+    data object TooSimple : PinSetupError
+
     data class WrongCurrentPin(val attemptsBeforeLockout: Int) : PinSetupError
 
     data class LockedOut(val remainingMillis: Long) : PinSetupError
@@ -100,7 +103,9 @@ class PinSetupViewModel @Inject constructor(
     private fun onPinCompleted() {
         when (_uiState.value.step) {
             PinSetupStep.CURRENT -> verifyCurrentPin(input)
-            PinSetupStep.ENTER -> {
+            PinSetupStep.ENTER -> if (PinPolicy.isTrivialPin(input)) {
+                restartWithError(PinSetupError.TooSimple)
+            } else {
                 firstPin = input
                 input = ""
                 _uiState.update { it.copy(step = PinSetupStep.CONFIRM, enteredDigits = 0) }

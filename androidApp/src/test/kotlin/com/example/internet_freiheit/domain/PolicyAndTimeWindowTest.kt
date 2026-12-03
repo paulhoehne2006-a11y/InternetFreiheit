@@ -29,6 +29,20 @@ class PolicyAndTimeWindowTest {
     }
 
     @Test
+    fun trivialPinsAreRefusedAsNewPin() {
+        listOf("0000", "1111", "1234", "0123", "6789", "4321", "9876").forEach {
+            assertTrue(it, PinPolicy.isTrivialPin(it))
+            assertFalse(it, PinPolicy.isAcceptableNewPin(it))
+        }
+        listOf("0429", "1235", "9012", "1212").forEach {
+            assertFalse(it, PinPolicy.isTrivialPin(it))
+            assertTrue(it, PinPolicy.isAcceptableNewPin(it))
+        }
+        // A trivial PIN is still a valid PIN, so PINs set before this rule keep working.
+        assertTrue(PinPolicy.isValidPin("1234"))
+    }
+
+    @Test
     fun recoveryCodeIsGrouped() {
         assertEquals("1234 5678", RecoveryCode("12345678").formatted)
     }

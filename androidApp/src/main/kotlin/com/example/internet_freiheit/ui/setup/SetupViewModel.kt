@@ -2,6 +2,7 @@ package com.example.internet_freiheit.ui.setup
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.internet_freiheit.data.system.GuardStateStore
 import com.example.internet_freiheit.domain.model.ProtectionStatus
 import com.example.internet_freiheit.domain.repository.EnforcementController
 import com.example.internet_freiheit.domain.repository.ProtectionSettingsRepository
@@ -25,6 +26,8 @@ data class SetupUiState(
     /** Optional items that are still missing; listed on the summary. */
     val missingOptional: List<ProtectionItem> = emptyList(),
     val isCompleted: Boolean = false,
+    /** Stored PIN or settings were unreadable and reset; explained on the welcome step. */
+    val protectedDataWasReset: Boolean = false,
 ) {
     /** 1-based number of the current step. */
     val stepNumber: Int
@@ -44,6 +47,7 @@ class SetupViewModel @Inject constructor(
     private val settingsRepository: ProtectionSettingsRepository,
     private val allowSystemScreenVisit: AllowSystemScreenVisitUseCase,
     private val enforcement: EnforcementController,
+    private val guardState: GuardStateStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SetupUiState())
@@ -57,6 +61,7 @@ class SetupViewModel @Inject constructor(
                 step = SetupFlow.initialStep(observePinConfigured().first(), status),
                 status = status,
                 missingOptional = SetupFlow.missingOptional(status),
+                protectedDataWasReset = guardState.protectedDataResetNotice,
             )
         }
     }
@@ -85,6 +90,7 @@ class SetupViewModel @Inject constructor(
         if (!_uiState.value.canFinish) return
         viewModelScope.launch {
             settingsRepository.update { it.copy(setupCompleted = true) }
+            guardState.protectedDataResetNotice = false
             enforcement.refresh()
             _uiState.update { it.copy(isCompleted = true) }
         }

@@ -24,6 +24,9 @@ sealed interface BlockReason {
 
     /** Screen break after long continuous use. */
     data class ScreenBreak(val remainingMillis: Long) : BlockReason
+
+    /** The system clock was set by hand; locked until a parent confirms the time. */
+    data object ClockChanged : BlockReason
 }
 
 sealed interface AccessDecision {

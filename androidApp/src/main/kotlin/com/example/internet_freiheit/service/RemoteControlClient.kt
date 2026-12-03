@@ -16,6 +16,7 @@ import com.example.internet_freiheit.domain.repository.RemoteControlLink
 import com.example.internet_freiheit.domain.repository.RemoteControlRepository
 import com.example.internet_freiheit.domain.usecase.HandleRemoteMessageUseCase
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -85,8 +86,13 @@ class RemoteControlClient @Inject constructor(
             _connection.value = RemoteConnection.CONNECTING
             try {
                 stream(config) { backoff = MIN_BACKOFF_MILLIS }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: IOException) {
                 Log.i(TAG, "Remote connection lost: ${e.javaClass.simpleName}")
+            } catch (e: Exception) {
+                // Never let an unexpected error end remote control until the next app start.
+                Log.w(TAG, "Remote connection failed", e)
             }
             _connection.value = RemoteConnection.OFFLINE
             delay(backoff)
@@ -130,7 +136,15 @@ class RemoteControlClient @Inject constructor(
         }
         if (event.event != "message") return
         event.id?.let { repository.setLastMessageId(it) }
-        val command = handleMessage(event.message.orEmpty()) ?: return
+        val command = try {
+            handleMessage(event.message.orEmpty())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Skip this message but keep the stream open for the following ones.
+            Log.w(TAG, "Handling remote message failed", e)
+            null
+        } ?: return
         _lastCommand.value = command
         notifyChild(command)
     }

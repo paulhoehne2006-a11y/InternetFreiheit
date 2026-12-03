@@ -49,7 +49,7 @@ class SetReleasePinUseCase @Inject constructor(
 ) {
     /** Returns false if [pin] equals the parent PIN; nothing is changed then. */
     suspend operator fun invoke(pin: String): Boolean {
-        require(PinPolicy.isValidPin(pin)) { "PIN must consist of ${PinPolicy.PIN_LENGTH} digits" }
+        require(PinPolicy.isAcceptableNewPin(pin)) { "PIN must consist of ${PinPolicy.PIN_LENGTH} digits and not be trivial" }
         return auth.setReleasePin(pin)
     }
 }

@@ -25,7 +25,7 @@ class SetupParentPinUseCase @Inject constructor(
     private val session: ParentSessionRepository,
 ) {
     suspend operator fun invoke(pin: String): RecoveryCode {
-        require(PinPolicy.isValidPin(pin)) { "PIN must consist of ${PinPolicy.PIN_LENGTH} digits" }
+        require(PinPolicy.isAcceptableNewPin(pin)) { "PIN must consist of ${PinPolicy.PIN_LENGTH} digits and not be trivial" }
         return repository.setupInitialPin(pin).also { session.unlock() }
     }
 }
@@ -56,7 +56,7 @@ class CompletePinResetUseCase @Inject constructor(
     private val session: ParentSessionRepository,
 ) {
     suspend operator fun invoke(newPin: String): RecoveryCode {
-        require(PinPolicy.isValidPin(newPin)) { "PIN must consist of ${PinPolicy.PIN_LENGTH} digits" }
+        require(PinPolicy.isAcceptableNewPin(newPin)) { "PIN must consist of ${PinPolicy.PIN_LENGTH} digits and not be trivial" }
         return repository.completePinReset(newPin).also { session.unlock() }
     }
 }
