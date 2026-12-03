@@ -1,0 +1,156 @@
+package com.example.internet_freiheit.ui.parent.protection
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Password
+import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.internet_freiheit.R
+import com.example.internet_freiheit.ui.components.SectionCard
+import com.example.internet_freiheit.ui.components.StatusBadge
+import com.example.internet_freiheit.ui.permissions.ProtectionItem
+import com.example.internet_freiheit.ui.permissions.icon
+import com.example.internet_freiheit.ui.permissions.openSystemScreen
+import com.example.internet_freiheit.ui.permissions.rememberProtectionItemLauncher
+import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
+
+@Composable
+fun ProtectionTab(
+    onChangePin: () -> Unit,
+    viewModel: ProtectionViewModel = hiltViewModel(),
+) {
+    val status by viewModel.status.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
+    val onSetUp = rememberProtectionItemLauncher(
+        onBeforeSystemScreen = viewModel::onOpeningSystemScreen,
+        onResult = viewModel::refresh,
+    )
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            val current = status
+            if (current?.vpnLockdownEnabled == true) {
+                item {
+                    val colors = InternetFreiheitThemeExtras.statusColors
+                    SectionCard(
+                        icon = Icons.Outlined.WarningAmber,
+                        title = stringResource(R.string.protection_vpn_lockdown_title),
+                        subtitle = stringResource(R.string.protection_vpn_lockdown_body),
+                        iconContainerColor = colors.blockedContainer,
+                        iconContentColor = colors.onBlockedContainer,
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                viewModel.onOpeningSystemScreen()
+                                context.openSystemScreen(Intent(Settings.ACTION_VPN_SETTINGS))
+                            },
+                            modifier = Modifier.align(Alignment.End),
+                        ) { Text(stringResource(R.string.protection_open_vpn_settings)) }
+                    }
+                }
+            }
+            if (current != null) {
+                items(ProtectionItem.entries) { item ->
+                    ProtectionItemCard(item, item.isGranted(current), onSetUp = { onSetUp(item) })
+                }
+            }
+            item {
+                SectionCard(
+                    icon = Icons.Outlined.VpnKey,
+                    title = stringResource(R.string.protection_always_on_title),
+                    subtitle = stringResource(R.string.protection_always_on_body),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.onOpeningSystemScreen()
+                            context.openSystemScreen(Intent(Settings.ACTION_VPN_SETTINGS))
+                        },
+                        modifier = Modifier.align(Alignment.End),
+                    ) { Text(stringResource(R.string.protection_open_vpn_settings)) }
+                }
+            }
+            item {
+                SectionCard(
+                    icon = Icons.Outlined.Password,
+                    title = stringResource(R.string.protection_change_pin_title),
+                    subtitle = stringResource(R.string.protection_change_pin_body),
+                ) {
+                    FilledTonalButton(onClick = onChangePin, modifier = Modifier.align(Alignment.End)) {
+                        Text(stringResource(R.string.protection_change_pin_action))
+                    }
+                }
+            }
+            item {
+                SectionCard(
+                    icon = Icons.Outlined.Info,
+                    title = stringResource(R.string.protection_limits_title),
+                    subtitle = stringResource(R.string.protection_limits_body),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProtectionItemCard(item: ProtectionItem, granted: Boolean, onSetUp: () -> Unit) {
+    val colors = InternetFreiheitThemeExtras.statusColors
+    SectionCard(
+        icon = item.icon,
+        title = stringResource(item.titleRes),
+        subtitle = stringResource(item.descriptionRes),
+        iconContainerColor = if (granted) colors.allowedContainer else colors.limitedContainer,
+        iconContentColor = if (granted) colors.onAllowedContainer else colors.onLimitedContainer,
+    ) {
+        if (granted) {
+            StatusBadge(
+                text = stringResource(R.string.protection_status_active),
+                containerColor = colors.allowedContainer,
+                contentColor = colors.onAllowedContainer,
+            )
+        } else {
+            FilledTonalButton(onClick = onSetUp, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(R.string.action_set_up))
+            }
+        }
+        if (!granted && item == ProtectionItem.ACCESSIBILITY) {
+            Text(
+                text = stringResource(R.string.protection_accessibility_restricted_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}

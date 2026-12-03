@@ -1,0 +1,97 @@
+package com.example.internet_freiheit.domain.usecase
+
+import com.example.internet_freiheit.domain.engine.TaskEvaluator
+import com.example.internet_freiheit.domain.model.ChoreTask
+import com.example.internet_freiheit.domain.model.PinVerificationResult
+import com.example.internet_freiheit.domain.model.TaskCompletion
+import com.example.internet_freiheit.domain.model.TaskDayStatus
+import com.example.internet_freiheit.domain.model.TaskEffect
+import com.example.internet_freiheit.domain.repository.ParentAuthRepository
+import com.example.internet_freiheit.domain.repository.TaskRepository
+import com.example.internet_freiheit.domain.time.ClockSource
+import com.example.internet_freiheit.domain.time.today
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import javax.inject.Inject
+
+/** Today's tasks with their status; switches to the new day at midnight. */
+class ObserveTodayTasksUseCase @Inject constructor(
+    private val repository: TaskRepository,
+    private val clock: ClockSource,
+) {
+    operator fun invoke(): Flow<List<TaskDayStatus>> = combine(
+        repository.observeTasks(),
+        repository.observeCompletions(),
+        currentDate(),
+    ) { tasks, completions, date -> TaskEvaluator.dueOn(tasks, completions, date) }
+
+    private fun currentDate(): Flow<LocalDate> = flow {
+        while (true) {
+            emit(clock.today())
+            val now = LocalDateTime.now(ZoneId.systemDefault())
+            val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay()).toMillis()
+            delay(untilMidnight + MIDNIGHT_SLACK_MILLIS)
+        }
+    }.distinctUntilChanged()
+
+    private companion object {
+        const val MIDNIGHT_SLACK_MILLIS = 1_000L
+    }
+}
+
+/** How today's tasks affect the access rules right now. */
+class GetTaskEffectUseCase @Inject constructor(
+    private val repository: TaskRepository,
+    private val clock: ClockSource,
+) {
+    suspend operator fun invoke(): TaskEffect {
+        val today = clock.today()
+        return TaskEvaluator.effect(TaskEvaluator.dueOn(repository.getTasks(), repository.getCompletions(today), today))
+    }
+}
+
+class SaveTaskUseCase @Inject constructor(
+    private val repository: TaskRepository,
+) {
+    suspend operator fun invoke(task: ChoreTask) = repository.save(task)
+}
+
+class DeleteTaskUseCase @Inject constructor(
+    private val repository: TaskRepository,
+) {
+    suspend operator fun invoke(taskId: Long) = repository.delete(taskId)
+}
+
+/** Confirmation by a parent inside the (already unlocked) parent area. */
+class SetTaskDoneTodayUseCase @Inject constructor(
+    private val repository: TaskRepository,
+    private val clock: ClockSource,
+) {
+    suspend operator fun invoke(taskId: Long, done: Boolean) {
+        val today = clock.today()
+        if (done) {
+            repository.confirm(TaskCompletion(taskId, today, clock.currentTimeMillis()))
+        } else {
+            repository.undoConfirmation(taskId, today)
+        }
+    }
+}
+
+/**
+ * The child reports a task as done and a parent confirms it on the child's screen with the parent
+ * PIN. Does not open the parent area.
+ */
+class ConfirmTaskWithPinUseCase @Inject constructor(
+    private val auth: ParentAuthRepository,
+    private val setTaskDoneToday: SetTaskDoneTodayUseCase,
+) {
+    suspend operator fun invoke(taskId: Long, pin: String): PinVerificationResult =
+        auth.verifyPin(pin).also { if (it == PinVerificationResult.Success) setTaskDoneToday(taskId, done = true) }
+}

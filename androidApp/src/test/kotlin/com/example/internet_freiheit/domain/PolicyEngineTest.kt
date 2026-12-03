@@ -1,0 +1,194 @@
+package com.example.internet_freiheit.domain
+
+import com.example.internet_freiheit.domain.engine.AccessContext
+import com.example.internet_freiheit.domain.engine.AccessPolicyEngine
+import com.example.internet_freiheit.domain.engine.InternetPolicyEngine
+import com.example.internet_freiheit.domain.model.AccessDecision
+import com.example.internet_freiheit.domain.model.AccessMode
+import com.example.internet_freiheit.domain.model.AppCategory
+import com.example.internet_freiheit.domain.model.AppRule
+import com.example.internet_freiheit.domain.model.BlockReason
+import com.example.internet_freiheit.domain.model.EvaluationTime
+import com.example.internet_freiheit.domain.model.InternetPolicy
+import com.example.internet_freiheit.domain.model.MonotonicTimer
+import com.example.internet_freiheit.domain.model.QuickMode
+import com.example.internet_freiheit.domain.model.QuickModeState
+import com.example.internet_freiheit.domain.model.TimeWindow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+
+class PolicyEngineTest {
+
+    // 2026-12-02 is a Wednesday, 2026-12-05 a Saturday.
+    private val wednesdayNoon = time(LocalDateTime.of(2026, 12, 2, 12, 0))
+    private val saturdayNoon = time(LocalDateTime.of(2026, 12, 5, 12, 0))
+
+    private fun time(dateTime: LocalDateTime, elapsed: Long = 1_000_000L) =
+        EvaluationTime(elapsedRealtime = elapsed, bootCount = 3, dateTime = dateTime)
+
+    private fun rule(
+        pkg: String = "com.game",
+        category: AppCategory = AppCategory.GAME,
+        accessMode: AccessMode = AccessMode.ALLOWED,
+        weekday: TimeWindow? = null,
+        weekend: TimeWindow? = null,
+        limit: Int? = null,
+        alwaysAllowed: Boolean = false,
+        internetBlocked: Boolean = false,
+    ) = AppRule(pkg, category, accessMode, weekday, weekend, limit, alwaysAllowed, internetBlocked, 0L)
+
+    private fun context(
+        rule: AppRule,
+        time: EvaluationTime = wednesdayNoon,
+        quickModes: List<QuickModeState> = emptyList(),
+        usedMillis: Long = 0L,
+        essential: Boolean = false,
+        allowance: Boolean = false,
+    ) = AccessContext(rule, essential, if (allowance) 60_000L else 0L, usedMillis, quickModes, time)
+
+    private fun activeMode(mode: QuickMode, durationMillis: Long? = null) = QuickModeState.default(mode).copy(
+        isActive = true,
+        timer = durationMillis?.let { MonotonicTimer.start(it, nowElapsedRealtime = 1_000_000L, bootCount = 3) },
+    )
+
+    @Test
+    fun allowedByDefault() {
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(rule())))
+    }
+
+    @Test
+    fun blockedRule() {
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.AppBlocked),
+            AccessPolicyEngine.evaluate(context(rule(accessMode = AccessMode.BLOCKED))),
+        )
+    }
+
+    @Test
+    fun essentialAndAllowanceAndWhitelistOverrideEverything() {
+        val punishment = listOf(activeMode(QuickMode.PUNISHMENT))
+        val blocked = rule(accessMode = AccessMode.BLOCKED)
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(blocked, quickModes = punishment, essential = true)))
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(blocked, quickModes = punishment, allowance = true)))
+        assertEquals(
+            AccessDecision.Allowed,
+            AccessPolicyEngine.evaluate(context(rule(accessMode = AccessMode.BLOCKED, alwaysAllowed = true), quickModes = punishment)),
+        )
+    }
+
+    @Test
+    fun punishmentReportsRemainingTimeAndWinsOverBedtime() {
+        val decision = AccessPolicyEngine.evaluate(
+            context(rule(), quickModes = listOf(activeMode(QuickMode.BEDTIME), activeMode(QuickMode.PUNISHMENT, 3_600_000L))),
+        )
+        assertEquals(AccessDecision.Blocked(BlockReason.Punishment(3_600_000L)), decision)
+    }
+
+    @Test
+    fun scheduledBedtimeBlocksAtNight() {
+        val bedtime = QuickModeState.default(QuickMode.BEDTIME).copy(isScheduleEnabled = true)
+        val night = time(LocalDateTime.of(2026, 12, 2, 22, 15))
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.Bedtime(endMinuteOfDay = 7 * 60, remainingMillis = null)),
+            AccessPolicyEngine.evaluate(context(rule(), time = night, quickModes = listOf(bedtime))),
+        )
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(rule(), quickModes = listOf(bedtime))))
+    }
+
+    @Test
+    fun learningModeBlocksOnlyDistractingCategories() {
+        val learning = listOf(activeMode(QuickMode.LEARNING))
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.LearningMode(null)),
+            AccessPolicyEngine.evaluate(context(rule(category = AppCategory.SOCIAL_MEDIA), quickModes = learning)),
+        )
+        assertEquals(
+            AccessDecision.Allowed,
+            AccessPolicyEngine.evaluate(context(rule(category = AppCategory.LEARNING), quickModes = learning)),
+        )
+    }
+
+    @Test
+    fun timeWindowsDistinguishWeekdayAndWeekend() {
+        val afternoon = TimeWindow.of(15, 0, 18, 0)
+        val timed = rule(accessMode = AccessMode.TIME_WINDOW, weekday = afternoon, weekend = null)
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.OutsideTimeWindow(afternoon)),
+            AccessPolicyEngine.evaluate(context(timed)),
+        )
+        assertEquals(
+            AccessDecision.Allowed,
+            AccessPolicyEngine.evaluate(context(timed, time = time(LocalDateTime.of(2026, 12, 2, 16, 0)))),
+        )
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.NotAllowedToday),
+            AccessPolicyEngine.evaluate(context(timed, time = saturdayNoon)),
+        )
+    }
+
+    @Test
+    fun dailyLimitBlocksWhenUsedUp() {
+        val limited = rule(limit = 30)
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(limited, usedMillis = 29 * 60_000L)))
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.DailyLimitReached(30)),
+            AccessPolicyEngine.evaluate(context(limited, usedMillis = 30 * 60_000L)),
+        )
+    }
+
+    @Test
+    fun internetUnrestrictedWithoutBlocks() {
+        assertEquals(InternetPolicy.Unrestricted, InternetPolicyEngine.compute(false, listOf(rule())))
+    }
+
+    @Test
+    fun internetBlockAllKeepsWhitelist() {
+        val policy = InternetPolicyEngine.compute(
+            blockAllInternet = true,
+            rules = listOf(rule("a"), rule("b", alwaysAllowed = true)),
+        )
+        assertEquals(InternetPolicy.BlockAllExcept(setOf("b")), policy)
+    }
+
+    @Test
+    fun internetFollowsOnlyPerAppSwitch() {
+        val rules = listOf(
+            rule("game", internetBlocked = true),
+            rule("browser", category = AppCategory.BROWSER),
+            rule("social", category = AppCategory.SOCIAL_MEDIA),
+            rule("whitelisted", category = AppCategory.BROWSER, internetBlocked = true, alwaysAllowed = true),
+        )
+        val policy = InternetPolicyEngine.compute(false, rules)
+        assertTrue(policy is InternetPolicy.BlockOnly)
+        // Browsers and social media are not cut off implicitly; the whitelist wins over the switch.
+        assertEquals(setOf("game"), (policy as InternetPolicy.BlockOnly).blockedPackages)
+    }
+
+    @Test
+    fun nextChangeIsMidnightWithoutAnyBoundary() {
+        // Wednesday 12:00 -> 12 h until midnight.
+        assertEquals(12 * 3_600_000L, AccessPolicyEngine.nextChangeInMillis(context(rule())))
+    }
+
+    @Test
+    fun nextChangeFollowsTimeWindowAndLimit() {
+        val timed = rule(accessMode = AccessMode.TIME_WINDOW, weekday = TimeWindow.of(15, 0, 18, 0))
+        assertEquals(3 * 3_600_000L, AccessPolicyEngine.nextChangeInMillis(context(timed)))
+        val limited = rule(limit = 30)
+        assertEquals(10 * 60_000L, AccessPolicyEngine.nextChangeInMillis(context(limited, usedMillis = 20 * 60_000L)))
+        // A used-up limit only changes at midnight.
+        assertEquals(12 * 3_600_000L, AccessPolicyEngine.nextChangeInMillis(context(limited, usedMillis = 40 * 60_000L)))
+    }
+
+    @Test
+    fun nextChangeFollowsTimersAllowanceAndSchedules() {
+        val punishment = listOf(activeMode(QuickMode.PUNISHMENT, 90_000L))
+        assertEquals(90_000L, AccessPolicyEngine.nextChangeInMillis(context(rule(), quickModes = punishment)))
+        assertEquals(60_000L, AccessPolicyEngine.nextChangeInMillis(context(rule(), allowance = true)))
+        val bedtime = QuickModeState.default(QuickMode.BEDTIME).copy(isScheduleEnabled = true)
+        val evening = time(LocalDateTime.of(2026, 12, 2, 20, 0, 30))
+        assertEquals(29 * 60_000L + 30_000L, AccessPolicyEngine.nextChangeInMillis(context(rule(), time = evening, quickModes = listOf(bedtime))))
+    }
+}

@@ -1,0 +1,371 @@
+package com.example.internet_freiheit.service
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.util.Log
+import android.view.WindowManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.internet_freiheit.MainActivity
+import com.example.internet_freiheit.domain.model.AccessDecision
+import com.example.internet_freiheit.domain.model.BlockReason
+import com.example.internet_freiheit.domain.repository.ParentSessionRepository
+import com.example.internet_freiheit.domain.time.ClockSource
+import com.example.internet_freiheit.domain.usecase.AppAccessResult
+import com.example.internet_freiheit.domain.usecase.EvaluateAppAccessUseCase
+import com.example.internet_freiheit.ui.auth.lock.PinUnlockControllerFactory
+import com.example.internet_freiheit.ui.block.BlockOverlayActions
+import com.example.internet_freiheit.ui.block.BlockOverlayContent
+import com.example.internet_freiheit.ui.block.BlockOverlayState
+import com.example.internet_freiheit.ui.block.BlockStage
+import com.example.internet_freiheit.ui.block.BlockTarget
+import com.example.internet_freiheit.ui.common.formatClockTime
+import com.example.internet_freiheit.ui.theme.InternetFreiheitTheme
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Owns the full-screen lock overlay that covers blocked apps and protected settings screens.
+ *
+ * The overlay is a window of the accessibility service (TYPE_ACCESSIBILITY_OVERLAY), so it appears
+ * immediately on top of the blocked app without starting an activity. Without the accessibility
+ * service it falls back to TYPE_APPLICATION_OVERLAY. All state is confined to the main thread.
+ *
+ * There is no polling: the foreground app is evaluated when it changes and again exactly when its
+ * decision can change next (timer end, time window boundary, daily limit). Nothing runs while the
+ * screen is off.
+ */
+@Singleton
+class BlockOverlayManager @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val evaluateAppAccess: EvaluateAppAccessUseCase,
+    private val session: ParentSessionRepository,
+    private val clock: ClockSource,
+    private val pinControllerFactory: PinUnlockControllerFactory,
+    private val screenState: ScreenStateMonitor,
+) : BlockOverlayActions {
+
+    private val errorHandler = CoroutineExceptionHandler { _, e -> Log.w(TAG, "Overlay task failed", e) }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + errorHandler)
+    private val state = MutableStateFlow<BlockOverlayState?>(null)
+    private val recentBlocks = RecentBlockCache(RECENT_BLOCK_TTL_MILLIS)
+
+    private var accessibilityService: AccessibilityService? = null
+    private var host: OverlayWindowHost? = null
+    private var hostUsesAccessibility = false
+    private var foregroundPackage: String? = null
+    private var evaluationJob: Job? = null
+    private var pinScope: CoroutineScope? = null
+
+    private val _accessibilityConnected = MutableStateFlow(false)
+
+    /** True while the accessibility guard is connected; otherwise the foreground service polls as fallback. */
+    val accessibilityConnected: StateFlow<Boolean> = _accessibilityConnected.asStateFlow()
+
+    init {
+        scope.launch {
+            screenState.interactive.collect { interactive ->
+                if (interactive) return@collect
+                // Never cover the lock screen and do no work while the screen is off.
+                evaluationJob?.cancel()
+                hide()
+            }
+        }
+        scope.launch {
+            // The overlay was removed while the screen was off; re-check as soon as the device is unlocked.
+            screenState.userPresent.collect { foregroundPackage?.let(::handleForeground) }
+        }
+    }
+
+    fun attachAccessibilityService(service: AccessibilityService) {
+        _accessibilityConnected.value = true
+        scope.launch {
+            accessibilityService = service
+            if (state.value != null && !hostUsesAccessibility) {
+                removeWindow()
+                if (!ensureWindow()) clearState()
+            }
+        }
+    }
+
+    fun detachAccessibilityService(service: AccessibilityService) {
+        scope.launch {
+            if (accessibilityService !== service) return@launch
+            accessibilityService = null
+            _accessibilityConnected.value = false
+            if (hostUsesAccessibility) {
+                removeWindow()
+                if (state.value != null && !ensureWindow()) clearState()
+            }
+        }
+    }
+
+    /** An activity of [packageName] is now in the foreground. */
+    fun onActivityForeground(packageName: String) {
+        scope.launch { handleForeground(packageName) }
+    }
+
+    /** Covers a protected screen of the system settings or package installer. */
+    fun showSettingsGuard(packageName: String) {
+        scope.launch { show(BlockTarget.ProtectedSettings(packageName)) }
+    }
+
+    /** Covers an already evaluated, blocked app (used for split screen and picture-in-picture). */
+    fun showBlockedApp(result: AppAccessResult) {
+        scope.launch { showBlocked(result) }
+    }
+
+    private fun handleForeground(packageName: String) {
+        // Same app still in front and already scheduled: the running evaluation covers it.
+        if (packageName == foregroundPackage && evaluationJob?.isActive == true) return
+        foregroundPackage = packageName
+        if (packageName == context.packageName) {
+            // The parent area may change rules; never cover our own (PIN protected) screens.
+            evaluationJob?.cancel()
+            recentBlocks.clear()
+            hide()
+            return
+        }
+        val current = state.value
+        if (current != null && current.target.packageName != packageName) hide()
+        if (recentBlocks.wasRecentlyBlocked(packageName, clock.elapsedRealtime())) {
+            show(BlockTarget.App(packageName))
+        }
+        evaluate(packageName)
+    }
+
+    /** Evaluates [packageName] now and again whenever its decision can change, while it stays in front. */
+    private fun evaluate(packageName: String) {
+        evaluationJob?.cancel()
+        evaluationJob = scope.launch {
+            while (foregroundPackage == packageName && screenState.interactive.value) {
+                val result = evaluateAppAccess(packageName)
+                if (foregroundPackage != packageName || !screenState.interactive.value) return@launch
+                if (result.decision is AccessDecision.Blocked) {
+                    showBlocked(result)
+                } else {
+                    recentBlocks.remove(packageName)
+                    if (state.value?.target == BlockTarget.App(packageName)) hide()
+                }
+                delay(result.recheckInMillis.coerceIn(MIN_RECHECK_MILLIS, MAX_RECHECK_MILLIS) + RECHECK_SLACK_MILLIS)
+            }
+        }
+    }
+
+    private fun showBlocked(result: AppAccessResult) {
+        val reason = (result.decision as? AccessDecision.Blocked)?.reason ?: return
+        recentBlocks.markBlocked(result.packageName, clock.elapsedRealtime())
+        val target = BlockTarget.App(result.packageName)
+        val withDetails: (BlockOverlayState) -> BlockOverlayState = {
+            it.copy(appLabel = result.app?.label ?: result.packageName, reason = reason, endTimeText = endTimeText(reason))
+        }
+        val current = state.value
+        if (current?.target == target) {
+            state.value = withDetails(current)
+            ensureWindow()
+        } else {
+            show(target, withDetails(BlockOverlayState(target)))
+        }
+    }
+
+    private fun show(target: BlockTarget, initial: BlockOverlayState = BlockOverlayState(target)) {
+        if (state.value?.target == target) {
+            if (!ensureWindow()) clearState()
+            return
+        }
+        lockSessionIfAuthenticating()
+        disposePin()
+        state.value = initial
+        if (!ensureWindow()) clearState()
+    }
+
+    private fun hide(keepParentSession: Boolean = false) {
+        if (state.value == null && host == null) return
+        if (!keepParentSession) lockSessionIfAuthenticating()
+        disposePin()
+        removeWindow()
+        clearState()
+    }
+
+    /** A parent who walked away from the PIN or parent options must not leave the session open. */
+    private fun lockSessionIfAuthenticating() {
+        val stage = state.value?.stage ?: return
+        if (stage != BlockStage.MESSAGE) session.lock()
+    }
+
+    private fun clearState() {
+        state.value = null
+    }
+
+    private fun ensureWindow(): Boolean {
+        if (host?.isAttached == true) return true
+        val service = accessibilityService
+        val newHost = when {
+            service != null -> OverlayWindowHost(
+                service,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                onBack = ::onBackPressed,
+            ) { OverlayContent() }
+            Settings.canDrawOverlays(context) -> OverlayWindowHost(
+                context,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                onBack = ::onBackPressed,
+            ) { OverlayContent() }
+            else -> return false
+        }
+        if (!newHost.attach()) return false
+        host = newHost
+        hostUsesAccessibility = service != null
+        return true
+    }
+
+    private fun removeWindow() {
+        host?.detach()
+        host = null
+        hostUsesAccessibility = false
+    }
+
+    @Composable
+    private fun OverlayContent() {
+        val current by state.collectAsStateWithLifecycle()
+        InternetFreiheitTheme(darkTheme = true) {
+            current?.let { BlockOverlayContent(it, this) }
+        }
+    }
+
+    /** Back steps out of PIN entry or parent options; on the lock message it leads home. */
+    private fun onBackPressed() {
+        when (state.value?.stage) {
+            BlockStage.PIN -> cancelParentPin()
+            BlockStage.PARENT_OPTIONS -> cancelParentOptions()
+            BlockStage.MESSAGE -> goHome()
+            null -> Unit
+        }
+    }
+
+    // region BlockOverlayActions
+
+    override fun goHome() {
+        if (state.value == null) return
+        hide()
+        val service = accessibilityService
+        if (service != null) {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        } else {
+            startActivitySafely(
+                Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    override fun requestParentPin() {
+        val current = state.value ?: return
+        disposePin()
+        val newScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + errorHandler)
+        pinScope = newScope
+        state.value = current.copy(stage = BlockStage.PIN, pinController = pinControllerFactory.create(newScope))
+    }
+
+    override fun cancelParentPin() {
+        disposePin()
+        state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null) }
+    }
+
+    override fun onParentAuthenticated() {
+        val current = state.value ?: return
+        disposePin()
+        when (current.target) {
+            is BlockTarget.ProtectedSettings -> {
+                session.grantSettingsAccess(SETTINGS_ACCESS_MILLIS)
+                session.lock()
+                hide(keepParentSession = true)
+            }
+            is BlockTarget.App -> state.value = current.copy(stage = BlockStage.PARENT_OPTIONS, pinController = null)
+        }
+    }
+
+    override fun grantAllowance(durationMillis: Long) {
+        val target = state.value?.target as? BlockTarget.App ?: return
+        session.grantAppAllowance(target.packageName, durationMillis)
+        session.lock()
+        recentBlocks.remove(target.packageName)
+        // The app is right below the overlay; removing the overlay is enough.
+        hide(keepParentSession = true)
+        // Re-schedule so the app is covered again exactly when the allowance ends.
+        if (foregroundPackage == target.packageName) evaluate(target.packageName)
+    }
+
+    override fun openParentArea() {
+        if (state.value == null) return
+        recentBlocks.clear()
+        hide(keepParentSession = true)
+        startActivitySafely(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        )
+    }
+
+    override fun cancelParentOptions() {
+        session.lock()
+        state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null) }
+    }
+
+    // endregion
+
+    private fun disposePin() {
+        pinScope?.cancel()
+        pinScope = null
+    }
+
+    private fun startActivitySafely(intent: Intent) {
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "Cannot start activity", e)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Cannot start activity", e)
+        }
+    }
+
+    private fun endTimeText(reason: BlockReason): String? {
+        val remaining = when (reason) {
+            is BlockReason.LearningMode -> reason.remainingMillis
+            is BlockReason.Bedtime -> reason.remainingMillis
+            is BlockReason.Punishment -> reason.remainingMillis
+            else -> null
+        } ?: return null
+        return formatClockTime(clock.currentTimeMillis() + remaining)
+    }
+
+    private companion object {
+        const val TAG = "BlockOverlay"
+        const val SETTINGS_ACCESS_MILLIS = 5 * 60_000L
+        const val RECENT_BLOCK_TTL_MILLIS = 5 * 60_000L
+
+        /** Guards against tight loops, e.g. when usage stats lag behind the real usage. */
+        const val MIN_RECHECK_MILLIS = 5_000L
+
+        /** Safety net for changes without an event, such as a manual clock or time zone change. */
+        const val MAX_RECHECK_MILLIS = 15 * 60_000L
+        const val RECHECK_SLACK_MILLIS = 500L
+    }
+}

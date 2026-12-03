@@ -1,0 +1,165 @@
+package com.example.internet_freiheit.service
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.PixelFormat
+import android.os.Build
+import android.util.Log
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import android.widget.FrameLayout
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+
+/**
+ * Full-screen window that hosts Compose content outside of an activity. Used with
+ * TYPE_ACCESSIBILITY_OVERLAY (from the accessibility service) or TYPE_APPLICATION_OVERLAY
+ * (fallback with the "display over other apps" permission). Must be used on the main thread.
+ */
+class OverlayWindowHost(
+    private val context: Context,
+    private val windowType: Int,
+    private val onBack: () -> Unit,
+    private val content: @Composable () -> Unit,
+) {
+    private val windowManager: WindowManager = context.getSystemService(WindowManager::class.java)
+    private var root: BackInterceptingLayout? = null
+    private var owner: OverlayLifecycleOwner? = null
+
+    val isAttached: Boolean
+        get() = root != null
+
+    fun attach(): Boolean {
+        if (root != null) return true
+        val lifecycleOwner = OverlayLifecycleOwner().apply { create() }
+        val composeView = ComposeView(context).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent(content)
+        }
+        val layout = BackInterceptingLayout(context, onBack).apply {
+            addView(composeView, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            setViewTreeLifecycleOwner(lifecycleOwner)
+            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+        }
+        return try {
+            windowManager.addView(layout, layoutParams())
+            root = layout
+            owner = lifecycleOwner
+            lifecycleOwner.resume()
+            true
+        } catch (e: WindowManager.BadTokenException) {
+            Log.w(TAG, "Overlay window rejected", e)
+            lifecycleOwner.destroy()
+            false
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Overlay window not permitted", e)
+            lifecycleOwner.destroy()
+            false
+        }
+    }
+
+    fun detach() {
+        root?.let { view ->
+            try {
+                windowManager.removeViewImmediate(view)
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "Overlay window already removed", e)
+            }
+        }
+        owner?.destroy()
+        root = null
+        owner = null
+    }
+
+    private fun layoutParams() = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.MATCH_PARENT,
+        windowType,
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+            WindowManager.LayoutParams.FLAG_SECURE,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        fitInsetsTypes = 0
+        title = WINDOW_TITLE
+    }
+
+    /** Routes the system back gesture/key to [onBack] instead of letting it reach the app below. */
+    @SuppressLint("ViewConstructor")
+    private class BackInterceptingLayout(context: Context, private val onBack: () -> Unit) : FrameLayout(context) {
+        private var backCallback: Any? = null
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBack()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val callback = OnBackInvokedCallback { onBack() }
+                findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+                    callback,
+                )
+                backCallback = callback
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                (backCallback as? OnBackInvokedCallback)?.let { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(it) }
+            }
+            backCallback = null
+            super.onDetachedFromWindow()
+        }
+    }
+
+    private class OverlayLifecycleOwner : SavedStateRegistryOwner {
+        private val lifecycleRegistry = LifecycleRegistry(this)
+        private val savedStateController = SavedStateRegistryController.create(this)
+
+        override val lifecycle: Lifecycle
+            get() = lifecycleRegistry
+
+        override val savedStateRegistry: SavedStateRegistry
+            get() = savedStateController.savedStateRegistry
+
+        fun create() {
+            savedStateController.performAttach()
+            savedStateController.performRestore(null)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        }
+
+        fun resume() {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+
+        fun destroy() {
+            if (lifecycleRegistry.currentState != Lifecycle.State.INITIALIZED) {
+                lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "OverlayWindowHost"
+        const val WINDOW_TITLE = "InternetFreiheit lock"
+    }
+}

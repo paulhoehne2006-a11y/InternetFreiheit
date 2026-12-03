@@ -1,0 +1,104 @@
+package com.example.internet_freiheit.ui.parent.apps
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
+import com.example.internet_freiheit.domain.engine.DefaultRules
+import com.example.internet_freiheit.domain.model.AccessMode
+import com.example.internet_freiheit.domain.model.AppCategory
+import com.example.internet_freiheit.domain.model.AppRule
+import com.example.internet_freiheit.domain.model.InstalledApp
+import com.example.internet_freiheit.domain.model.TimeWindow
+import com.example.internet_freiheit.domain.repository.AppRuleRepository
+import com.example.internet_freiheit.domain.repository.EnforcementController
+import com.example.internet_freiheit.domain.repository.InstalledAppRepository
+import com.example.internet_freiheit.domain.repository.ProtectionSettingsRepository
+import com.example.internet_freiheit.domain.repository.UsageRepository
+import com.example.internet_freiheit.domain.time.ClockSource
+import com.example.internet_freiheit.ui.navigation.AppRoute
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class AppDetailUiState(
+    val isLoading: Boolean = true,
+    val packageName: String,
+    val app: InstalledApp? = null,
+    val rule: AppRule? = null,
+    val usedTodayMillis: Long = 0L,
+    /** "Block all internet" is on: only always-allowed apps stay online. */
+    val blockAllInternet: Boolean = false,
+)
+
+@HiltViewModel
+class AppDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val installedApps: InstalledAppRepository,
+    private val ruleRepository: AppRuleRepository,
+    private val usageRepository: UsageRepository,
+    private val enforcement: EnforcementController,
+    private val protectionSettings: ProtectionSettingsRepository,
+    private val clock: ClockSource,
+) : ViewModel() {
+
+    private val packageName: String = savedStateHandle.toRoute<AppRoute.AppDetail>().packageName
+
+    private val _uiState = MutableStateFlow(AppDetailUiState(packageName = packageName))
+    val uiState: StateFlow<AppDetailUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val app = installedApps.getApp(packageName)
+            val used = usageRepository.usageTodayMillis()[packageName] ?: 0L
+            val rule = ruleRepository.getRule(packageName)
+                ?: DefaultRules.forApp(packageName, app, clock.currentTimeMillis())
+            _uiState.update { it.copy(isLoading = false, app = app, rule = rule, usedTodayMillis = used) }
+        }
+        viewModelScope.launch {
+            protectionSettings.settings.collect { settings ->
+                _uiState.update { it.copy(blockAllInternet = settings.blockAllInternet) }
+            }
+        }
+    }
+
+    fun setAccessMode(mode: AccessMode) = updateRule { rule ->
+        if (mode == AccessMode.TIME_WINDOW && rule.weekdayWindow == null && rule.weekendWindow == null) {
+            rule.copy(accessMode = mode, weekdayWindow = DEFAULT_WEEKDAY_WINDOW, weekendWindow = DEFAULT_WEEKEND_WINDOW)
+        } else {
+            rule.copy(accessMode = mode)
+        }
+    }
+
+    fun setWeekdayWindow(window: TimeWindow?) = updateRule { it.copy(weekdayWindow = window) }
+
+    fun setWeekendWindow(window: TimeWindow?) = updateRule { it.copy(weekendWindow = window) }
+
+    fun setDailyLimit(minutes: Int?) = updateRule { it.copy(dailyLimitMinutes = minutes) }
+
+    fun setAlwaysAllowed(allowed: Boolean) = updateRule { it.copy(alwaysAllowed = allowed) }
+
+    fun setInternetBlocked(blocked: Boolean) = updateRule { it.copy(internetBlocked = blocked) }
+
+    fun setCategory(category: AppCategory) = updateRule { it.copy(category = category) }
+
+    private fun updateRule(transform: (AppRule) -> AppRule) {
+        val current = _uiState.value.rule ?: return
+        val updated = transform(current).copy(updatedAtMillis = clock.currentTimeMillis())
+        _uiState.update { it.copy(rule = updated) }
+        viewModelScope.launch {
+            ruleRepository.upsertRule(updated)
+            enforcement.refresh()
+        }
+    }
+
+    companion object {
+        val DEFAULT_WEEKDAY_WINDOW = TimeWindow.of(15, 0, 18, 0)
+        val DEFAULT_WEEKEND_WINDOW = TimeWindow.of(10, 0, 19, 0)
+        const val DEFAULT_DAILY_LIMIT_MINUTES = 60
+    }
+}

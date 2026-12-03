@@ -1,0 +1,28 @@
+package com.example.internet_freiheit.domain.model
+
+enum class TamperEventType {
+    WRONG_PIN,
+    WRONG_RECOVERY_CODE,
+    PIN_LOCKOUT,
+    RECOVERY_CODE_USED,
+    SETTINGS_ACCESS_BLOCKED,
+    DEVICE_ADMIN_DISABLE_REQUESTED,
+    DEVICE_ADMIN_DISABLED,
+    ACCESSIBILITY_SERVICE_DISABLED,
+    VPN_REVOKED,
+    APP_STOP_ATTEMPT,
+    DEVICE_REBOOT,
+    SYSTEM_TIME_CHANGED,
+    MULTI_WINDOW_BLOCKED,
+    WRONG_RELEASE_PIN,
+    SPECIAL_ALLOWANCE_GRANTED,
+}
+
+data class TamperLogEntry(
+    val id: Long,
+    val type: TamperEventType,
+    val wallClockMillis: Long,
+    val elapsedRealtimeMillis: Long,
+    val bootCount: Int,
+    val details: String?,
+)

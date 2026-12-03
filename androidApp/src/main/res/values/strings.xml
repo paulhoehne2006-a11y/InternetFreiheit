@@ -1,0 +1,362 @@
+<resources>
+    <string name="app_name">InternetFreiheit</string>
+
+    <!-- Common actions -->
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_save">Speichern</string>
+    <string name="action_next">Weiter</string>
+    <string name="action_back">Zurück</string>
+    <string name="action_set_up">Einrichten</string>
+
+    <!-- Durations -->
+    <string name="duration_hours_minutes">%1$d Std. %2$02d Min.</string>
+    <string name="duration_hours">%1$d Std.</string>
+    <string name="duration_minutes">%1$d Min.</string>
+    <string name="duration_until_stop">Bis zum manuellen Beenden</string>
+
+    <!-- Keypad -->
+    <string name="keypad_backspace">Letzte Ziffer löschen</string>
+
+    <!-- PIN setup -->
+    <string name="pin_setup_title">Eltern-PIN festlegen</string>
+    <string name="pin_setup_reset_title">Neue Eltern-PIN festlegen</string>
+    <string name="pin_setup_subtitle">Wähle eine %1$d-stellige PIN. Nur Eltern sollten sie kennen.</string>
+    <string name="pin_setup_confirm_title">PIN bestätigen</string>
+    <string name="pin_setup_confirm_subtitle">Gib die PIN zur Bestätigung erneut ein.</string>
+    <string name="pin_setup_saving">PIN wird sicher gespeichert …</string>
+    <string name="pin_setup_error_mismatch">Die PINs stimmen nicht überein. Bitte erneut festlegen.</string>
+    <string name="pin_setup_error_save_failed">Die PIN konnte nicht gespeichert werden. Bitte erneut versuchen.</string>
+    <string name="pin_change_current_title">Aktuelle PIN eingeben</string>
+    <string name="pin_change_current_subtitle">Bestätige zuerst deine aktuelle Eltern-PIN.</string>
+
+    <!-- Recovery code -->
+    <string name="recovery_code_title">Dein Notfall-Code</string>
+    <string name="recovery_code_subtitle">Mit diesem Code setzt du die PIN zurück, falls du sie vergisst. Er wird nur jetzt angezeigt – notiere ihn und bewahre ihn außerhalb der Reichweite deines Kindes auf.</string>
+    <string name="recovery_code_label">NOTFALL-CODE</string>
+    <string name="recovery_code_acknowledge">Ich habe den Notfall-Code sicher notiert.</string>
+    <string name="recovery_code_continue">Weiter zum Eltern-Bereich</string>
+
+    <!-- PIN lock -->
+    <string name="pin_lock_title">Eltern-Bereich</string>
+    <string name="pin_lock_subtitle">Gib deine Eltern-PIN ein.</string>
+    <string name="pin_lock_recovery_title">Notfall-Code eingeben</string>
+    <string name="pin_lock_recovery_subtitle">Gib den 8-stelligen Notfall-Code aus der Ersteinrichtung ein.</string>
+    <string name="pin_lock_verifying">Wird geprüft …</string>
+    <string name="pin_lock_locked_out">Zu viele Fehlversuche. Erneut möglich in %1$s.</string>
+    <string name="pin_lock_locked_out_short">Zu viele Fehlversuche. Erneut möglich in %1$s.</string>
+    <string name="pin_lock_verification_failed">Prüfung fehlgeschlagen. Bitte erneut versuchen.</string>
+    <string name="pin_lock_forgot_pin">PIN vergessen?</string>
+    <string name="pin_lock_use_pin">Mit PIN entsperren</string>
+    <plurals name="pin_lock_wrong_pin">
+        <item quantity="one">Falsche PIN. Noch %1$d Versuch bis zur Sperre.</item>
+        <item quantity="other">Falsche PIN. Noch %1$d Versuche bis zur Sperre.</item>
+    </plurals>
+    <plurals name="pin_lock_wrong_recovery_code">
+        <item quantity="one">Falscher Notfall-Code. Noch %1$d Versuch bis zur Sperre.</item>
+        <item quantity="other">Falscher Notfall-Code. Noch %1$d Versuche bis zur Sperre.</item>
+    </plurals>
+
+    <!-- Parent area -->
+    <string name="parent_home_lock">Eltern-Bereich sperren</string>
+    <string name="tab_overview">Übersicht</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_protection">Schutz</string>
+    <string name="tab_log">Protokoll</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_quick_modes">Schnell-Modi</string>
+    <string name="dashboard_internet">Internet</string>
+    <string name="dashboard_today">Heute</string>
+    <string name="dashboard_protection_complete">Schutz vollständig eingerichtet</string>
+    <string name="dashboard_protection_complete_body">Alle Schutzfunktionen sind aktiv.</string>
+    <string name="dashboard_protection_incomplete">Schutz unvollständig</string>
+    <plurals name="dashboard_protection_missing">
+        <item quantity="one">%1$d Einstellung fehlt noch – tippe zum Einrichten.</item>
+        <item quantity="other">%1$d Einstellungen fehlen noch – tippe zum Einrichten.</item>
+    </plurals>
+
+    <string name="mode_learning_title">Lern-Modus</string>
+    <string name="mode_learning_description">Sperrt Spiele, Videos, Social Media und Browser. Lern-, Kommunikations- und Hilfs-Apps bleiben offen.</string>
+    <string name="mode_bedtime_title">Schlafenszeit</string>
+    <string name="mode_bedtime_description">Sperrt alles außer Telefon, Wecker und immer erlaubten Apps.</string>
+    <string name="mode_bedtime_schedule">Automatischer Zeitplan</string>
+    <string name="mode_punishment_title">Sofort-Sperre</string>
+    <string name="mode_punishment_description">Sperrt sofort alle nicht notwendigen Apps.</string>
+    <string name="mode_start">Starten</string>
+    <string name="mode_stop">Beenden</string>
+    <string name="mode_active_remaining">Aktiv · noch %1$s</string>
+    <string name="mode_active_until_schedule">Aktiv laut Zeitplan bis %1$s Uhr</string>
+    <string name="mode_active_until_manual">Aktiv bis zum Beenden</string>
+
+    <string name="internet_block_all">Gesamtes Internet sperren</string>
+    <string name="internet_block_all_body">Alle Apps außer den immer erlaubten verlieren den Internetzugang.</string>
+    <string name="internet_blocked_apps_count">Apps mit einzeln gesperrtem Internet: %1$d</string>
+    <string name="internet_vpn_lockdown">„Verbindungen ohne VPN blockieren“ ist an – dadurch haben auch erlaubte Apps kein Internet (Schutz → VPN-Einstellungen).</string>
+    <string name="internet_vpn_missing">Der Internet-Filter ist noch nicht erlaubt (Schutz → Internet-Filter).</string>
+
+    <string name="usage_access_missing">Für Nutzungszeiten und Tageslimits wird der Nutzungsdatenzugriff benötigt.</string>
+    <string name="usage_screen_time_today">Bildschirmzeit heute</string>
+    <string name="usage_none_today">Heute wurden noch keine Apps genutzt.</string>
+    <string name="usage_of_limit">%1$s / %2$d Min.</string>
+
+    <!-- Apps -->
+    <string name="apps_search_hint">Apps durchsuchen</string>
+    <string name="apps_search_clear">Suche löschen</string>
+    <string name="apps_filter_all">Alle</string>
+    <string name="apps_filter_blocked">Gesperrt</string>
+    <string name="apps_filter_allowed">Erlaubt</string>
+    <string name="apps_filter_system">System</string>
+    <string name="apps_empty">Keine passenden Apps gefunden.</string>
+    <string name="app_status_essential">Immer verfügbar</string>
+    <string name="app_status_always_allowed">Immer erlaubt</string>
+    <string name="app_status_allowed">Erlaubt</string>
+    <string name="app_status_limited">Eingeschränkt</string>
+    <string name="app_status_blocked">Gesperrt</string>
+    <string name="app_internet_blocked">Internet gesperrt</string>
+
+    <string name="app_detail_used_today">Heute genutzt: %1$s</string>
+    <string name="app_detail_essential_hint">Diese App wird für die Grundfunktionen des Geräts benötigt (z. B. Startbildschirm, Telefon/Notruf oder Tastatur) und kann nicht gesperrt werden.</string>
+    <string name="app_detail_always_allowed">Immer erlaubt</string>
+    <string name="app_detail_always_allowed_body">Bleibt auch bei Sofort-Sperre, Schlafenszeit, Lern-Modus und gesperrtem Internet nutzbar.</string>
+    <string name="app_detail_access">Zugriff</string>
+    <string name="app_detail_access_allowed_body">Die App darf jederzeit genutzt werden.</string>
+    <string name="app_detail_access_window_body">Die App darf nur in den festgelegten Zeitfenstern genutzt werden.</string>
+    <string name="app_detail_access_blocked_body">Die App ist komplett gesperrt.</string>
+    <string name="app_detail_access_window">Zeitfenster</string>
+    <string name="app_detail_weekdays">Mo – Fr</string>
+    <string name="app_detail_weekend">Sa – So</string>
+    <string name="app_detail_not_allowed">Nicht erlaubt</string>
+    <string name="app_detail_daily_limit">Tägliches Zeitbudget</string>
+    <string name="app_detail_daily_limit_value">Max. %1$d Minuten pro Tag</string>
+    <string name="app_detail_daily_limit_off">Kein Limit</string>
+    <string name="app_detail_internet_body">Die App wird über den lokalen Internet-Filter vom Netz getrennt, bleibt aber offline nutzbar.</string>
+    <string name="app_detail_internet_always_allowed">Immer erlaubte Apps werden nie vom Internet getrennt.</string>
+    <string name="app_detail_internet_block_all_active">„Gesamtes Internet sperren“ ist in der Übersicht eingeschaltet – diese App ist deshalb offline. Ausnahme: „Immer erlaubt“ einschalten.</string>
+    <string name="app_detail_category">Kategorie</string>
+    <string name="app_detail_category_body">Bestimmt, ob die App im Lern-Modus gesperrt wird.</string>
+
+    <string name="category_communication">Kommunikation</string>
+    <string name="category_learning">Lernen</string>
+    <string name="category_entertainment">Unterhaltung</string>
+    <string name="category_social_media">Social Media</string>
+    <string name="category_browser">Browser</string>
+    <string name="category_game">Spiel</string>
+    <string name="category_utility">Werkzeug</string>
+    <string name="category_system">System</string>
+    <string name="category_other">Sonstiges</string>
+
+    <string name="time_window_pick_start">Beginn wählen</string>
+    <string name="time_window_pick_end">Ende wählen</string>
+
+    <!-- Protection -->
+    <string name="protection_status_active">Aktiv</string>
+    <string name="protection_accessibility_title">Sperr- &amp; Einstellungs-Wächter</string>
+    <string name="protection_accessibility_body">Bedienungshilfe, die gesperrte Apps erkennt und geschützte Systemeinstellungen, Split-Screen und Bild-in-Bild abfängt.</string>
+    <string name="protection_accessibility_restricted_hint">Ist der Schalter ausgegraut, zuerst unter App-Info → ⋮ → „Eingeschränkte Einstellungen zulassen“ erlauben.</string>
+    <string name="protection_usage_title">Nutzungsdatenzugriff</string>
+    <string name="protection_usage_body">Benötigt für Bildschirmzeit und tägliche Zeitbudgets.</string>
+    <string name="protection_device_admin_title">Deinstallationsschutz</string>
+    <string name="protection_device_admin_body">Geräteadministrator, der das Deinstallieren der App verhindert.</string>
+    <string name="protection_vpn_title">Internet-Filter</string>
+    <string name="protection_vpn_body">Lokales VPN ohne externen Server, das einzelnen Apps oder dem ganzen Gerät den Internetzugang sperrt.</string>
+    <string name="protection_overlay_title">Über anderen Apps einblenden</string>
+    <string name="protection_overlay_body">Reserve-Sperre, falls der Wächter ausgeschaltet wurde.</string>
+    <string name="protection_notifications_title">Benachrichtigungen</string>
+    <string name="protection_notifications_body">Für die dauerhafte Schutz-Benachrichtigung.</string>
+    <string name="protection_battery_title">Akku-Optimierung ignorieren</string>
+    <string name="protection_battery_body">Verhindert, dass das System den Schutzdienst beendet.</string>
+    <string name="protection_always_on_title">Durchgehend aktives VPN</string>
+    <string name="protection_always_on_body">Empfohlen: In den VPN-Einstellungen bei InternetFreiheit „Durchgehend aktives VPN“ einschalten, damit der Filter nach jedem Neustart automatisch läuft. „Verbindungen ohne VPN blockieren“ muss ausgeschaltet bleiben – sonst haben auch erlaubte Apps kein Internet.</string>
+    <string name="protection_vpn_lockdown_title">„Verbindungen ohne VPN blockieren“ ist an</string>
+    <string name="protection_vpn_lockdown_body">Dadurch haben auch erlaubte Apps kein Internet. Schalte die Option in den VPN-Einstellungen bei InternetFreiheit aus; „Durchgehend aktives VPN“ kann eingeschaltet bleiben.</string>
+    <string name="protection_open_vpn_settings">VPN-Einstellungen öffnen</string>
+    <string name="protection_change_pin_title">Eltern-PIN ändern</string>
+    <string name="protection_change_pin_body">Legt eine neue PIN und einen neuen Notfall-Code fest.</string>
+    <string name="protection_change_pin_action">PIN ändern</string>
+    <string name="protection_limits_title">Grenzen des Schutzes</string>
+    <string name="protection_limits_body">Ohne Geräteeigentümer-Rechte kann Android einen Neustart im abgesicherten Modus oder einen Werksreset nicht verhindern. Solche Versuche werden soweit möglich protokolliert.</string>
+
+    <!-- Tamper log -->
+    <string name="tamper_log_empty">Bisher wurden keine Umgehungsversuche protokolliert.</string>
+    <plurals name="tamper_log_count">
+        <item quantity="one">%1$d Eintrag</item>
+        <item quantity="other">%1$d Einträge</item>
+    </plurals>
+    <string name="tamper_log_clear">Protokoll leeren</string>
+    <string name="tamper_log_clear_confirm">Alle Einträge des Manipulations-Protokolls werden gelöscht.</string>
+    <string name="tamper_wrong_pin">Falsche PIN eingegeben</string>
+    <string name="tamper_wrong_recovery_code">Falscher Notfall-Code eingegeben</string>
+    <string name="tamper_pin_lockout">PIN-Eingabe gesperrt (zu viele Fehlversuche)</string>
+    <string name="tamper_recovery_code_used">Notfall-Code verwendet</string>
+    <string name="tamper_settings_access_blocked">Zugriff auf geschützte Einstellungen blockiert</string>
+    <string name="tamper_device_admin_disable_requested">Versuch, den Geräteadministrator zu deaktivieren</string>
+    <string name="tamper_device_admin_disabled">Geräteadministrator deaktiviert</string>
+    <string name="tamper_accessibility_disabled">Wächter (Bedienungshilfe) deaktiviert</string>
+    <string name="tamper_vpn_revoked">Internet-Filter (VPN) beendet</string>
+    <string name="tamper_app_stop_attempt">Schutz war unterbrochen (App beendet?)</string>
+    <string name="tamper_device_reboot">Gerät neu gestartet</string>
+    <string name="tamper_system_time_changed">Systemzeit oder Zeitzone geändert</string>
+    <string name="tamper_multi_window_blocked">Split-Screen/Bild-in-Bild blockiert</string>
+
+    <!-- Lock overlay -->
+    <string name="block_go_home">Zum Startbildschirm</string>
+    <string name="block_parent_pin">Eltern-PIN</string>
+    <string name="block_title_app_blocked">%1$s ist gesperrt</string>
+    <string name="block_body_app_blocked">Deine Eltern haben diese App gesperrt.</string>
+    <string name="block_title_time_window">%1$s ist nur von %2$s bis %3$s Uhr erlaubt</string>
+    <string name="block_body_time_window">Außerhalb dieser Zeit ist die App gesperrt.</string>
+    <string name="block_title_not_today">%1$s ist heute nicht erlaubt</string>
+    <string name="block_body_not_today">An diesem Tag ist keine Nutzungszeit für diese App vorgesehen.</string>
+    <string name="block_title_daily_limit">Tageslimit für %1$s erreicht</string>
+    <string name="block_body_daily_limit">Die %1$d Minuten für heute sind aufgebraucht. Morgen geht es weiter.</string>
+    <string name="block_title_learning">Lernzeit aktiv</string>
+    <string name="block_title_learning_until">Lernzeit aktiv bis %1$s Uhr</string>
+    <string name="block_body_learning">Während der Lernzeit sind Spiele, Videos, Social Media und Browser gesperrt.</string>
+    <string name="block_title_bedtime">Schlafenszeit</string>
+    <string name="block_title_bedtime_until">Schlafenszeit bis %1$s Uhr</string>
+    <string name="block_body_bedtime">Gute Nacht! Jetzt sind nur Telefon und Wecker verfügbar.</string>
+    <string name="block_title_punishment">Gerätesperre aktiv</string>
+    <string name="block_title_punishment_until">Gerätesperre bis %1$s Uhr</string>
+    <string name="block_body_punishment">Deine Eltern haben das Gerät vorübergehend gesperrt.</string>
+    <string name="block_settings_title">Geschützter Bereich</string>
+    <string name="block_settings_body">Diese Einstellung kann nur mit der Eltern-PIN geöffnet werden.</string>
+    <string name="block_parent_options_title">Eltern-Optionen</string>
+    <string name="block_parent_options_body">Wie lange darf %1$s genutzt werden?</string>
+    <string name="block_grant_for">%1$s freigeben</string>
+    <string name="block_open_parent_area">Eltern-Bereich öffnen</string>
+
+    <!-- Guard service -->
+    <string name="guard_notification_channel">Schutzdienst</string>
+    <string name="guard_notification_channel_description">Dauerhafte Benachrichtigung, solange die Kindersicherung aktiv ist.</string>
+    <string name="guard_notification_title">InternetFreiheit schützt dieses Gerät</string>
+    <string name="guard_notification_text_default">Regeln aktiv</string>
+    <string name="guard_notification_text_learning">Lern-Modus aktiv</string>
+    <string name="guard_notification_text_bedtime">Schlafenszeit aktiv</string>
+    <string name="guard_notification_text_punishment">Sofort-Sperre aktiv</string>
+    <string name="vpn_session_name">InternetFreiheit Filter</string>
+
+    <!-- Accessibility service -->
+    <string name="accessibility_service_label">InternetFreiheit Wächter</string>
+    <string name="accessibility_service_summary">Sperrt nicht erlaubte Apps und schützt die Kindersicherung vor Umgehung.</string>
+    <string name="accessibility_service_description">InternetFreiheit erkennt, welche App geöffnet wird, um gesperrte Apps zu blockieren, und schützt Einstellungen, mit denen die Kindersicherung abgeschaltet werden könnte. Es werden keine Inhalte gespeichert oder übertragen.</string>
+
+    <!-- Device admin -->
+    <string name="device_admin_label">InternetFreiheit Deinstallationsschutz</string>
+    <string name="device_admin_description">Verhindert, dass die Kindersicherung ohne Eltern-PIN deinstalliert wird.</string>
+    <string name="device_admin_disable_warning">Wenn du den Geräteadministrator deaktivierst, wird der Schutz von InternetFreiheit aufgehoben. Dieser Versuch wurde protokolliert.</string>
+    <!-- Setup assistant -->
+    <string name="setup_welcome_title">Willkommen bei InternetFreiheit</string>
+    <string name="setup_welcome_body">In wenigen Schritten richtest du den Schutz für dieses Gerät ein. Halte das Gerät dafür selbst in der Hand.</string>
+    <string name="setup_welcome_point_pin">Eltern-PIN und Notfall-Code festlegen</string>
+    <string name="setup_welcome_point_permissions">Berechtigungen erteilen, damit Sperren wirken</string>
+    <string name="setup_welcome_point_rules">Danach Apps, Zeiten und Internet festlegen</string>
+    <string name="setup_start">Einrichtung starten</string>
+    <string name="setup_step_progress">Schritt %1$d von %2$d</string>
+    <string name="setup_required">Erforderlich</string>
+    <string name="setup_optional">Empfohlen</string>
+    <string name="setup_granted">Erteilt</string>
+    <string name="setup_grant">Berechtigung erteilen</string>
+    <string name="setup_skip">Überspringen</string>
+    <string name="setup_required_hint">Ohne diese Berechtigung kann der Schutz nicht arbeiten.</string>
+    <string name="setup_done_title">Einrichtung abgeschlossen</string>
+    <string name="setup_done_body">Der Schutz ist aktiv. Lege jetzt im Eltern-Bereich fest, welche Apps wann erlaubt sind.</string>
+    <string name="setup_done_skipped">Noch offen: %1$s. Du kannst das jederzeit im Tab „Schutz“ nachholen.</string>
+    <string name="setup_finish">Zum Eltern-Bereich</string>
+
+    <!-- Child home -->
+    <string name="child_parent_area">Eltern</string>
+    <string name="child_free_title">Alles frei</string>
+    <string name="child_free_body">Gerade gelten keine besonderen Sperren.</string>
+    <string name="child_section_time">Deine Zeit heute</string>
+    <string name="child_section_blocked">Gerade gesperrt</string>
+    <string name="child_no_limits">Heute gibt es keine Zeitlimits.</string>
+    <string name="child_time_left">Noch %1$s</string>
+    <string name="child_allowed_until">Bis %1$s Uhr</string>
+    <string name="child_time_left_until">Noch %1$s · bis %2$s Uhr</string>
+    <string name="child_reason_blocked">Gesperrt</string>
+    <string name="child_reason_window">Erlaubt %1$s – %2$s Uhr</string>
+    <string name="child_reason_not_today">Heute nicht erlaubt</string>
+    <string name="child_reason_limit">Zeit für heute aufgebraucht</string>
+    <string name="child_reason_learning">Lernzeit</string>
+    <string name="child_reason_bedtime">Schlafenszeit</string>
+    <string name="child_reason_punishment">Gerätesperre</string>
+
+    <!-- Dashboard usage chart -->
+    <string name="usage_chart_title">Nutzung nach App</string>
+    <!-- PIN purposes -->
+    <string name="parent_confirm_title">Eltern-Bestätigung</string>
+    <string name="release_pin_title">Freigabe-PIN</string>
+    <string name="release_pin_subtitle">Gib die Freigabe-PIN ein, die dir deine Eltern gesagt haben.</string>
+
+    <!-- Special allowance -->
+    <string name="special_allowance_action">Sonderfreigabe</string>
+    <string name="special_allowance_choose_body">Wie lange sollen alle Sperren pausieren? Danach brauchst du die Freigabe-PIN deiner Eltern.</string>
+    <string name="special_allowance_active_title">Sonderfreigabe aktiv</string>
+    <string name="special_allowance_active_until">Alle Sperren pausieren bis %1$s Uhr.</string>
+    <string name="special_allowance_active_remaining">Noch %1$s – alle App- und Internet-Sperren pausieren.</string>
+    <string name="special_allowance_end">Beenden</string>
+
+    <!-- Release PIN management -->
+    <string name="release_pin_card_body">Damit kann dein Kind alle Sperren für 15, 30 oder 60 Minuten pausieren, z. B. wenn du die PIN am Telefon durchgibst. Jede Nutzung steht im Protokoll. Ändere die PIN, sobald sie öfter benutzt wurde als gedacht.</string>
+    <string name="release_pin_status_set">Eingerichtet</string>
+    <string name="release_pin_status_none">Nicht eingerichtet</string>
+    <string name="release_pin_set">Festlegen</string>
+    <string name="release_pin_change">Ändern</string>
+    <string name="release_pin_remove">Entfernen</string>
+    <string name="release_pin_field">Neue Freigabe-PIN (4 Ziffern)</string>
+    <string name="release_pin_confirm_field">PIN wiederholen</string>
+    <string name="release_pin_mismatch">Die PINs stimmen nicht überein.</string>
+    <string name="release_pin_remove_confirm">Freigabe-PIN entfernen? Danach ist keine Sonderfreigabe mehr möglich.</string>
+
+    <!-- Tasks -->
+    <string name="tab_tasks">Aufgaben</string>
+    <string name="tasks_empty">Noch keine Aufgaben. Pflicht-Aufgaben müssen erledigt sein, bevor Spiele, Videos, Social Media und Browser frei sind. Bonus-Aufgaben geben Extra-Zeit auf alle Tageslimits.</string>
+    <string name="tasks_add">Aufgabe hinzufügen</string>
+    <string name="task_kind_required">Pflicht</string>
+    <string name="task_kind_bonus">Bonus</string>
+    <string name="task_bonus_value">+%1$d Min. Extra-Zeit</string>
+    <string name="task_schedule_once">Einmalig</string>
+    <string name="task_schedule_weekly">Wiederkehrend</string>
+    <string name="task_today">Heute</string>
+    <string name="task_tomorrow">Morgen</string>
+    <string name="task_pick_date">Datum wählen</string>
+    <string name="task_on_date">Am %1$s</string>
+    <string name="task_every_day">Täglich</string>
+    <string name="task_dialog_title_new">Neue Aufgabe</string>
+    <string name="task_dialog_title_edit">Aufgabe bearbeiten</string>
+    <string name="task_title_field">Was ist zu tun?</string>
+    <string name="task_bonus_minutes_label">Extra-Zeit: %1$d Min.</string>
+    <string name="task_status_done">Heute erledigt</string>
+    <string name="task_status_open">Heute offen</string>
+    <string name="task_status_not_due">Heute nicht fällig</string>
+    <string name="task_mark_done">Bestätigen</string>
+    <string name="task_mark_undone">Zurücknehmen</string>
+    <string name="task_delete">Aufgabe löschen</string>
+    <string name="task_delete_confirm">Aufgabe „%1$s“ löschen?</string>
+    <string name="task_edit">Bearbeiten</string>
+    <string-array name="weekdays_short">
+        <item>Mo</item>
+        <item>Di</item>
+        <item>Mi</item>
+        <item>Do</item>
+        <item>Fr</item>
+        <item>Sa</item>
+        <item>So</item>
+    </string-array>
+    <string name="child_section_tasks">Aufgaben heute</string>
+    <string name="child_tasks_hint">Sind alle Pflicht-Aufgaben bestätigt, sind Spiele, Videos und Co. wieder frei.</string>
+    <string name="child_task_report_done">Erledigt</string>
+    <string name="child_task_confirmed">Bestätigt</string>
+    <string name="block_title_tasks">Erst die Aufgaben erledigen</string>
+    <plurals name="block_body_tasks">
+        <item quantity="one">Noch %1$d Pflicht-Aufgabe ist offen. Lass sie von deinen Eltern bestätigen.</item>
+        <item quantity="other">Noch %1$d Pflicht-Aufgaben sind offen. Lass sie von deinen Eltern bestätigen.</item>
+    </plurals>
+    <string name="child_reason_tasks">Erst Aufgaben</string>
+    <string name="dashboard_tasks_progress">%1$d von %2$d erledigt</string>
+    <string name="dashboard_tasks_none">Heute sind keine Aufgaben fällig.</string>
+
+    <!-- Tamper log: release PIN -->
+    <string name="tamper_wrong_release_pin">Falsche Freigabe-PIN</string>
+    <string name="tamper_special_allowance_granted">Sonderfreigabe genutzt</string>
+</resources>

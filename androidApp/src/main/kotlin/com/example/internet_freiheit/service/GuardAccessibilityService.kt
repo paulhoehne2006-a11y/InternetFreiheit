@@ -1,0 +1,212 @@
+package com.example.internet_freiheit.service
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import com.example.internet_freiheit.R
+import com.example.internet_freiheit.domain.model.AccessDecision
+import com.example.internet_freiheit.domain.model.TamperEventType
+import com.example.internet_freiheit.domain.repository.ParentSessionRepository
+import com.example.internet_freiheit.domain.repository.TamperLogRepository
+import com.example.internet_freiheit.domain.usecase.EvaluateAppAccessUseCase
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * Core enforcement: watches window changes, blocks disallowed apps, guards sensitive system
+ * settings and prevents blocked apps in split screen or picture-in-picture.
+ *
+ * Purely event driven. Content changes, the expensive event type, are only subscribed while a
+ * guarded settings or installer screen is in front.
+ */
+@AndroidEntryPoint
+class GuardAccessibilityService : AccessibilityService() {
+
+    @Inject
+    lateinit var evaluateAppAccess: EvaluateAppAccessUseCase
+
+    @Inject
+    lateinit var session: ParentSessionRepository
+
+    @Inject
+    lateinit var tamperLog: TamperLogRepository
+
+    @Inject
+    lateinit var blockOverlay: BlockOverlayManager
+
+    @Inject
+    lateinit var housekeeping: GuardHousekeeping
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val activityClassCache = HashMap<String, Boolean>()
+    private lateinit var settingsGuardDetector: SettingsGuardDetector
+
+    private var contentEventsEnabled = false
+    private var lastMultiWindowPackages: Set<String> = emptySet()
+    private var lastSettingsCheckAt = 0L
+    private var lastSettingsLogAt = 0L
+    private var lastMultiWindowLogAt = 0L
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        settingsGuardDetector = SettingsGuardDetector(
+            listOf(
+                getString(R.string.app_name),
+                getString(R.string.accessibility_service_label),
+                getString(R.string.device_admin_label),
+            ),
+        )
+        blockOverlay.attachAccessibilityService(this)
+        GuardForegroundService.start(this)
+        scope.launch { housekeeping.runFullMaintenance() }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        val packageName = event.packageName?.toString() ?: return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onWindowStateChanged(event, packageName)
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ->
+                if (packageName in SettingsGuardDetector.GUARDED_PACKAGES) checkSettings(event, packageName, throttled = true)
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> checkMultiWindow()
+        }
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        blockOverlay.detachAccessibilityService(this)
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun onWindowStateChanged(event: AccessibilityEvent, packageName: String) {
+        val guarded = packageName in SettingsGuardDetector.GUARDED_PACKAGES
+        if (guarded) {
+            setContentEventsEnabled(true)
+            checkSettings(event, packageName, throttled = false)
+        }
+        // Only real activities count as "app opened"; dialogs, toasts and our own overlay window do not.
+        val className = event.className?.toString() ?: return
+        if (!isActivity(packageName, className)) return
+        if (!guarded) setContentEventsEnabled(false)
+        blockOverlay.onActivityForeground(packageName)
+    }
+
+    /** Subscribes content changes only while a guarded screen is in front; they fire constantly elsewhere. */
+    private fun setContentEventsEnabled(enabled: Boolean) {
+        if (contentEventsEnabled == enabled) return
+        val info = serviceInfo ?: return
+        info.eventTypes = if (enabled) BASE_EVENT_TYPES or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED else BASE_EVENT_TYPES
+        serviceInfo = info
+        contentEventsEnabled = enabled
+    }
+
+    private fun checkSettings(event: AccessibilityEvent, packageName: String, throttled: Boolean) {
+        if (session.hasSettingsAccess()) return
+        val now = SystemClock.elapsedRealtime()
+        if (throttled && now - lastSettingsCheckAt < SETTINGS_CHECK_THROTTLE_MILLIS) return
+        lastSettingsCheckAt = now
+
+        val root = rootInActiveWindow?.takeIf { it.packageName?.toString() == packageName }
+        val windowTitle = windows.firstOrNull { it.isActive }?.title
+        if (!settingsGuardDetector.isSensitive(packageName, event, root, windowTitle)) return
+
+        blockOverlay.showSettingsGuard(packageName)
+        if (now - lastSettingsLogAt > LOG_DEBOUNCE_MILLIS) {
+            lastSettingsLogAt = now
+            val detail = windowTitle?.toString() ?: event.className?.toString()
+            scope.launch { tamperLog.log(TamperEventType.SETTINGS_ACCESS_BLOCKED, detail) }
+        }
+    }
+
+    private fun checkMultiWindow() {
+        val allWindows = windows
+        val splitScreen = allWindows.any { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }
+        // Cheap pre-filter: window roots are only fetched (an IPC call each) in split screen or PiP.
+        val candidates = allWindows.filter {
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (splitScreen || it.isInPictureInPictureMode)
+        }
+        if (candidates.isEmpty()) {
+            lastMultiWindowPackages = emptySet()
+            return
+        }
+        val packages = candidates.mapNotNull { window -> window.root?.packageName?.toString()?.let { it to window } }.toMap()
+        if (packages.keys == lastMultiWindowPackages) return
+        lastMultiWindowPackages = packages.keys
+        packages.forEach { (packageName, window) ->
+            if (packageName == this.packageName) return@forEach
+            val pictureInPicture = window.isInPictureInPictureMode
+            scope.launch {
+                val result = evaluateAppAccess(packageName)
+                if (result.decision !is AccessDecision.Blocked) return@launch
+                if (pictureInPicture) dismissPictureInPicture(window)
+                blockOverlay.showBlockedApp(result)
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastMultiWindowLogAt > LOG_DEBOUNCE_MILLIS) {
+                    lastMultiWindowLogAt = now
+                    tamperLog.log(TamperEventType.MULTI_WINDOW_BLOCKED, packageName)
+                }
+            }
+        }
+    }
+
+    /** Best effort: closes a PiP window through its dismiss action or close button. */
+    private fun dismissPictureInPicture(window: AccessibilityWindowInfo) {
+        val root = window.root ?: return
+        if (performDismiss(root, depth = 0)) return
+        CLOSE_LABELS.forEach { label ->
+            root.findAccessibilityNodeInfosByText(label).firstOrNull { it.isClickable }?.let {
+                it.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                return
+            }
+        }
+    }
+
+    private fun performDismiss(node: AccessibilityNodeInfo, depth: Int): Boolean {
+        if (depth > 10) return false
+        if (node.actionList.contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS)) {
+            return node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS.id)
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (performDismiss(child, depth + 1)) return true
+        }
+        return false
+    }
+
+    /** Filters out dialogs, toasts and popups, which also emit window state events. */
+    private fun isActivity(packageName: String, className: String): Boolean {
+        val key = "$packageName/$className"
+        return activityClassCache.getOrPut(key) {
+            try {
+                val component = ComponentName(packageName, className)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getActivityInfo(component, PackageManager.ComponentInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getActivityInfo(component, 0)
+                }
+                true
+            } catch (e: PackageManager.NameNotFoundException) {
+                false
+            }
+        }
+    }
+
+    private companion object {
+        const val BASE_EVENT_TYPES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        const val SETTINGS_CHECK_THROTTLE_MILLIS = 400L
+        const val LOG_DEBOUNCE_MILLIS = 10_000L
+        val CLOSE_LABELS = listOf("Schließen", "Close", "Beenden", "Dismiss")
+    }
+}
