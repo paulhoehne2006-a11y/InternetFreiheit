@@ -50,13 +50,19 @@ class ParentAuthRepositoryImpl @Inject constructor(
         kind.lockout(state).timer()?.remainingMillis(clock.elapsedRealtime(), clock.bootCount()) ?: 0L
     }
 
-    override suspend fun setReleasePin(pin: String) {
-        mutex.withLock {
+    override suspend fun setReleasePin(pin: String): Boolean {
+        return mutex.withLock {
+            val current = dataStore.data.first()
+            val parentHash = current.pinHash?.fromBase64()
+            val parentSalt = current.pinSalt?.fromBase64()
+            // Sharing it would reveal the parent PIN to the child.
+            if (parentHash != null && parentSalt != null && pinHasher.verify(pin, parentSalt, parentHash)) return@withLock false
             val salt = pinHasher.generateSalt()
             val hash = pinHasher.hash(pin, salt)
             dataStore.updateData {
                 it.copy(releasePinHash = hash.toBase64(), releasePinSalt = salt.toBase64(), releaseLockout = StoredLockout())
             }
+            true
         }
     }
 

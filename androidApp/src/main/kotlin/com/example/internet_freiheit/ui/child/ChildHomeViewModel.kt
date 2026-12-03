@@ -3,15 +3,33 @@ package com.example.internet_freiheit.ui.child
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.internet_freiheit.domain.model.QuickMode
+import com.example.internet_freiheit.domain.model.TaskDayStatus
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.usecase.AppTodayStatus
+import com.example.internet_freiheit.domain.usecase.ChildOverview
+import com.example.internet_freiheit.domain.usecase.ConfirmTaskWithPinUseCase
 import com.example.internet_freiheit.domain.usecase.GetChildOverviewUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveReleasePinConfiguredUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveSpecialAllowanceEndUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveTodayTasksUseCase
+import com.example.internet_freiheit.domain.usecase.RedeemSpecialAllowanceUseCase
+import com.example.internet_freiheit.ui.auth.lock.PinUnlockController
+import com.example.internet_freiheit.ui.auth.lock.PinUnlockControllerFactory
 import com.example.internet_freiheit.ui.common.WhileUiSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.plus
 import javax.inject.Inject
 
 data class ChildModeUi(
@@ -29,38 +47,131 @@ data class ChildHomeUiState(
     val isDeviceLocked: Boolean = false,
     val restrictedApps: List<AppTodayStatus> = emptyList(),
     val blockedApps: List<AppTodayStatus> = emptyList(),
+    val tasks: List<TaskDayStatus> = emptyList(),
+    /** A release PIN exists, so a special allowance can be requested. */
+    val canRequestSpecialAllowance: Boolean = false,
+    /** Wall-clock end of a running special allowance. */
+    val specialAllowanceEndsAtMillis: Long? = null,
 )
+
+/** A PIN prompt shown on top of the child screen. */
+sealed interface ChildPinRequest {
+    val controller: PinUnlockController
+
+    data class ConfirmTask(val task: TaskDayStatus, override val controller: PinUnlockController) : ChildPinRequest
+
+    data class SpecialAllowance(val durationMillis: Long, override val controller: PinUnlockController) : ChildPinRequest
+}
 
 @HiltViewModel
 class ChildHomeViewModel @Inject constructor(
-    getOverview: GetChildOverviewUseCase,
-    clock: ClockSource,
+    private val getOverview: GetChildOverviewUseCase,
+    observeTodayTasks: ObserveTodayTasksUseCase,
+    observeReleasePinConfigured: ObserveReleasePinConfiguredUseCase,
+    observeSpecialAllowanceEnd: ObserveSpecialAllowanceEndUseCase,
+    private val confirmTaskWithPin: ConfirmTaskWithPinUseCase,
+    private val redeemSpecialAllowance: RedeemSpecialAllowanceUseCase,
+    private val pinControllerFactory: PinUnlockControllerFactory,
+    private val clock: ClockSource,
 ) : ViewModel() {
 
-    /** Refreshed while visible only; the flow stops shortly after the screen is left. */
-    val uiState: StateFlow<ChildHomeUiState> = flow {
-        while (true) {
-            val overview = getOverview()
-            val now = clock.currentTimeMillis()
-            val modes = overview.activeModes.map { active ->
-                ChildModeUi(
-                    mode = active.mode,
-                    endsAtMillis = active.remainingMillis?.let { now + it },
-                    scheduledEndMinuteOfDay = active.scheduledEndMinuteOfDay,
-                )
-            }
-            emit(
-                ChildHomeUiState(
-                    isLoading = false,
-                    modes = modes,
-                    isDeviceLocked = modes.any { it.mode == QuickMode.BEDTIME || it.mode == QuickMode.PUNISHMENT },
-                    restrictedApps = overview.restrictedApps,
-                    blockedApps = overview.blockedApps,
-                ),
+    private val refreshRequests = MutableStateFlow(0)
+    private var pinScope: CoroutineScope? = null
+
+    private val _pinRequest = MutableStateFlow<ChildPinRequest?>(null)
+    val pinRequest: StateFlow<ChildPinRequest?> = _pinRequest.asStateFlow()
+
+    private val _isChoosingAllowanceDuration = MutableStateFlow(false)
+    val isChoosingAllowanceDuration: StateFlow<Boolean> = _isChoosingAllowanceDuration.asStateFlow()
+
+    /** Reloaded on request and every 30 seconds, only while the screen is visible. */
+    private val overview: Flow<ChildOverview> = combine(refreshRequests, ticker()) { _, _ -> }.map { getOverview() }
+
+    val uiState: StateFlow<ChildHomeUiState> = combine(
+        overview,
+        observeTodayTasks(),
+        observeReleasePinConfigured(),
+        observeSpecialAllowanceEnd(),
+    ) { overview, tasks, releaseConfigured, allowanceEnd ->
+        val now = clock.currentTimeMillis()
+        val modes = overview.activeModes.map { active ->
+            ChildModeUi(
+                mode = active.mode,
+                endsAtMillis = active.remainingMillis?.let { now + it },
+                scheduledEndMinuteOfDay = active.scheduledEndMinuteOfDay,
             )
+        }
+        val allowanceActive = allowanceEnd != null && allowanceEnd > now
+        ChildHomeUiState(
+            isLoading = false,
+            modes = modes,
+            isDeviceLocked = !allowanceActive && modes.any { it.mode == QuickMode.BEDTIME || it.mode == QuickMode.PUNISHMENT },
+            restrictedApps = overview.restrictedApps,
+            blockedApps = overview.blockedApps,
+            tasks = tasks,
+            canRequestSpecialAllowance = releaseConfigured && !allowanceActive,
+            specialAllowanceEndsAtMillis = allowanceEnd.takeIf { allowanceActive },
+        )
+    }.stateIn(viewModelScope, WhileUiSubscribed, ChildHomeUiState())
+
+    /** The child reports [task] as done; a parent confirms it with the parent PIN. */
+    fun requestTaskConfirmation(task: TaskDayStatus) {
+        openPin { scope ->
+            ChildPinRequest.ConfirmTask(
+                task = task,
+                controller = pinControllerFactory.createParentConfirmation(scope) { pin -> confirmTaskWithPin(task.task.id, pin) },
+            )
+        }
+    }
+
+    fun startSpecialAllowance() {
+        _isChoosingAllowanceDuration.value = true
+    }
+
+    fun cancelSpecialAllowance() {
+        _isChoosingAllowanceDuration.value = false
+    }
+
+    /** Step two: the release PIN for the chosen duration. */
+    fun chooseAllowanceDuration(durationMillis: Long) {
+        _isChoosingAllowanceDuration.value = false
+        openPin { scope ->
+            ChildPinRequest.SpecialAllowance(
+                durationMillis = durationMillis,
+                controller = pinControllerFactory.createRelease(scope) { pin -> redeemSpecialAllowance(pin, durationMillis) },
+            )
+        }
+    }
+
+    /** The PIN was accepted and the action is done. */
+    fun onPinAccepted() {
+        closePin()
+        refreshRequests.value++
+    }
+
+    fun closePin() {
+        pinScope?.cancel()
+        pinScope = null
+        _pinRequest.value = null
+    }
+
+    override fun onCleared() {
+        pinScope?.cancel()
+    }
+
+    private fun openPin(create: (CoroutineScope) -> ChildPinRequest) {
+        closePin()
+        val scope = viewModelScope + SupervisorJob()
+        pinScope = scope
+        _pinRequest.value = create(scope)
+    }
+
+    private fun ticker(): Flow<Unit> = flow {
+        while (true) {
+            emit(Unit)
             delay(REFRESH_MILLIS)
         }
-    }.stateIn(viewModelScope, WhileUiSubscribed, ChildHomeUiState())
+    }
 
     private companion object {
         const val REFRESH_MILLIS = 30_000L

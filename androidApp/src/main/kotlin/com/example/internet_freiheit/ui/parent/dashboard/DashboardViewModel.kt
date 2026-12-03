@@ -19,6 +19,9 @@ import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.time.evaluationTime
 import com.example.internet_freiheit.domain.usecase.ActivateQuickModeUseCase
 import com.example.internet_freiheit.domain.usecase.DeactivateQuickModeUseCase
+import com.example.internet_freiheit.domain.usecase.EndSpecialAllowanceUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveSpecialAllowanceEndUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveTodayTasksUseCase
 import com.example.internet_freiheit.domain.usecase.UpdateQuickModeScheduleUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -68,7 +71,16 @@ sealed interface DashboardWarning {
     data object VpnMissing : DashboardWarning
 }
 
+/** Today's tasks and a running special allowance. */
+data class DashboardToday(
+    /** Wall-clock end of a running special allowance. */
+    val specialAllowanceEndsAtMillis: Long? = null,
+    val tasksDue: Int = 0,
+    val tasksDone: Int = 0,
+)
+
 data class DashboardUiState(
+    val today: DashboardToday = DashboardToday(),
     val quickModes: List<QuickModeUi> = emptyList(),
     val blockAllInternet: Boolean = false,
     val internetBlockedAppCount: Int = 0,
@@ -90,6 +102,9 @@ class DashboardViewModel @Inject constructor(
     private val deactivateQuickMode: DeactivateQuickModeUseCase,
     private val updateSchedule: UpdateQuickModeScheduleUseCase,
     private val enforcement: EnforcementController,
+    private val endSpecialAllowance: EndSpecialAllowanceUseCase,
+    observeSpecialAllowanceEnd: ObserveSpecialAllowanceEndUseCase,
+    observeTodayTasks: ObserveTodayTasksUseCase,
     private val clock: ClockSource,
 ) : ViewModel() {
 
@@ -107,15 +122,28 @@ class DashboardViewModel @Inject constructor(
         .map<Unit, UsageSnapshot?> { loadUsage() }
         .onStart { emit(null) }
 
+    private val today: Flow<DashboardToday> = combine(
+        observeSpecialAllowanceEnd(),
+        observeTodayTasks(),
+        ticker(MODE_TICK_MILLIS),
+    ) { allowanceEnd, tasks, _ ->
+        DashboardToday(
+            specialAllowanceEndsAtMillis = allowanceEnd?.takeIf { it > clock.currentTimeMillis() },
+            tasksDue = tasks.size,
+            tasksDone = tasks.count { it.isDone },
+        )
+    }
+
     val uiState: StateFlow<DashboardUiState> = combine(
-        quickModesUi,
+        combine(quickModesUi, today, ::Pair),
         settingsRepository.settings,
         ruleRepository.observeRules(),
         protectionStatus,
         usage,
-    ) { modes, settings, rules, status, usageSnapshot ->
+    ) { (modes, today), settings, rules, status, usageSnapshot ->
         val internetBlockedAppCount = rules.count { it.internetBlocked && !it.alwaysAllowed }
         DashboardUiState(
+            today = today,
             quickModes = modes,
             blockAllInternet = settings.blockAllInternet,
             internetBlockedAppCount = internetBlockedAppCount,
@@ -129,6 +157,8 @@ class DashboardViewModel @Inject constructor(
         protectionStatus.value = protectionStatusRepository.currentStatus()
         usageRefreshRequests.value++
     }
+
+    fun endAllowance() = endSpecialAllowance()
 
     fun startMode(mode: QuickMode, durationMillis: Long?) {
         viewModelScope.launch {

@@ -26,8 +26,8 @@ interface ParentAuthRepository {
 
     fun observeReleasePinConfigured(): Flow<Boolean>
 
-    /** Sets or replaces the release PIN for remote special allowances. */
-    suspend fun setReleasePin(pin: String)
+    /** Sets or replaces the release PIN; returns false if it equals the parent PIN. */
+    suspend fun setReleasePin(pin: String): Boolean
 
     suspend fun removeReleasePin()
 

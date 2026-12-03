@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,10 +39,12 @@ import com.example.internet_freiheit.ui.parent.apps.AppListTab
 import com.example.internet_freiheit.ui.parent.dashboard.DashboardTab
 import com.example.internet_freiheit.ui.parent.log.TamperLogTab
 import com.example.internet_freiheit.ui.parent.protection.ProtectionTab
+import com.example.internet_freiheit.ui.parent.tasks.TasksTab
 
 enum class ParentTab(@param:StringRes val titleRes: Int, val icon: ImageVector) {
     OVERVIEW(R.string.tab_overview, Icons.Outlined.Dashboard),
     APPS(R.string.tab_apps, Icons.Outlined.Apps),
+    TASKS(R.string.tab_tasks, Icons.Outlined.TaskAlt),
     PROTECTION(R.string.tab_protection, Icons.Outlined.Shield),
     LOG(R.string.tab_log, Icons.Outlined.History),
 }
@@ -99,9 +102,11 @@ fun ParentAreaRoute(
                 when (tab) {
                     ParentTab.OVERVIEW -> DashboardTab(
                         onOpenProtection = { selectedTab = ParentTab.PROTECTION },
+                        onOpenTasks = { selectedTab = ParentTab.TASKS },
                         onOpenApp = onOpenApp,
                     )
                     ParentTab.APPS -> AppListTab(onOpenApp = onOpenApp)
+                    ParentTab.TASKS -> TasksTab()
                     ParentTab.PROTECTION -> ProtectionTab(onChangePin = onChangePin)
                     ParentTab.LOG -> TamperLogTab()
                 }

@@ -17,6 +17,8 @@ import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.usecase.AppAccessResult
 import com.example.internet_freiheit.domain.usecase.EvaluateAppAccessUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveReleasePinConfiguredUseCase
+import com.example.internet_freiheit.domain.usecase.RedeemSpecialAllowanceUseCase
 import com.example.internet_freiheit.ui.auth.lock.PinUnlockControllerFactory
 import com.example.internet_freiheit.ui.block.BlockOverlayActions
 import com.example.internet_freiheit.ui.block.BlockOverlayContent
@@ -34,8 +36,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -60,12 +64,15 @@ class BlockOverlayManager @Inject constructor(
     private val clock: ClockSource,
     private val pinControllerFactory: PinUnlockControllerFactory,
     private val screenState: ScreenStateMonitor,
+    observeReleasePinConfigured: ObserveReleasePinConfiguredUseCase,
+    private val redeemSpecialAllowance: RedeemSpecialAllowanceUseCase,
 ) : BlockOverlayActions {
 
     private val errorHandler = CoroutineExceptionHandler { _, e -> Log.w(TAG, "Overlay task failed", e) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + errorHandler)
     private val state = MutableStateFlow<BlockOverlayState?>(null)
     private val recentBlocks = RecentBlockCache(RECENT_BLOCK_TTL_MILLIS)
+    private val releasePinConfigured = observeReleasePinConfigured().stateIn(scope, SharingStarted.Eagerly, false)
 
     private var accessibilityService: AccessibilityService? = null
     private var host: OverlayWindowHost? = null
@@ -174,7 +181,12 @@ class BlockOverlayManager @Inject constructor(
         recentBlocks.markBlocked(result.packageName, clock.elapsedRealtime())
         val target = BlockTarget.App(result.packageName)
         val withDetails: (BlockOverlayState) -> BlockOverlayState = {
-            it.copy(appLabel = result.app?.label ?: result.packageName, reason = reason, endTimeText = endTimeText(reason))
+            it.copy(
+                appLabel = result.app?.label ?: result.packageName,
+                reason = reason,
+                endTimeText = endTimeText(reason),
+                releaseAvailable = releasePinConfigured.value,
+            )
         }
         val current = state.value
         if (current?.target == target) {
@@ -255,6 +267,7 @@ class BlockOverlayManager @Inject constructor(
         when (state.value?.stage) {
             BlockStage.PIN -> cancelParentPin()
             BlockStage.PARENT_OPTIONS -> cancelParentOptions()
+            BlockStage.RELEASE_DURATION, BlockStage.RELEASE_PIN -> cancelSpecialAllowance()
             BlockStage.MESSAGE -> goHome()
             null -> Unit
         }
@@ -326,6 +339,35 @@ class BlockOverlayManager @Inject constructor(
 
     override fun cancelParentOptions() {
         session.lock()
+        state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null) }
+    }
+
+    override fun requestSpecialAllowance() {
+        val current = state.value ?: return
+        if (current.target !is BlockTarget.App || !releasePinConfigured.value) return
+        disposePin()
+        state.value = current.copy(stage = BlockStage.RELEASE_DURATION, pinController = null)
+    }
+
+    override fun chooseSpecialAllowanceDuration(durationMillis: Long) {
+        val current = state.value ?: return
+        disposePin()
+        val newScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + errorHandler)
+        pinScope = newScope
+        val controller = pinControllerFactory.createRelease(newScope) { pin -> redeemSpecialAllowance(pin, durationMillis) }
+        state.value = current.copy(stage = BlockStage.RELEASE_PIN, pinController = controller)
+    }
+
+    override fun onSpecialAllowanceGranted() {
+        val target = state.value?.target ?: return
+        recentBlocks.clear()
+        hide()
+        // Re-schedule so the app is covered again exactly when the allowance ends.
+        if (foregroundPackage == target.packageName) evaluate(target.packageName)
+    }
+
+    override fun cancelSpecialAllowance() {
+        disposePin()
         state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null) }
     }
 

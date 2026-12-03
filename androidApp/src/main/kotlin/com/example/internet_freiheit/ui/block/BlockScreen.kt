@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Shield
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.BlockReason
+import com.example.internet_freiheit.domain.usecase.RedeemSpecialAllowanceUseCase
 import com.example.internet_freiheit.ui.auth.lock.PinUnlockRoute
 import com.example.internet_freiheit.ui.common.durationText
 import com.example.internet_freiheit.ui.common.formatMinuteOfDay
@@ -69,7 +71,26 @@ fun BlockOverlayContent(state: BlockOverlayState, actions: BlockOverlayActions) 
                 uiState = state,
                 onGoHome = actions::goHome,
                 onParentPin = actions::requestParentPin,
+                onSpecialAllowance = actions::requestSpecialAllowance,
             )
+            BlockStage.RELEASE_DURATION -> SpecialAllowanceDurationScreen(
+                onChoose = actions::chooseSpecialAllowanceDuration,
+                onCancel = actions::cancelSpecialAllowance,
+            )
+            BlockStage.RELEASE_PIN -> {
+                val controller = state.pinController
+                if (controller != null) {
+                    PinUnlockRoute(
+                        controller = controller,
+                        onUnlocked = actions::onSpecialAllowanceGranted,
+                        onRecoveryVerified = {},
+                        showRecoveryOption = false,
+                        onCancel = actions::cancelSpecialAllowance,
+                    )
+                } else {
+                    OverlaySurface {}
+                }
+            }
             BlockStage.PIN -> {
                 val controller = state.pinController
                 if (controller != null) {
@@ -122,6 +143,7 @@ private fun BlockMessageScreen(
     uiState: BlockOverlayState,
     onGoHome: () -> Unit,
     onParentPin: () -> Unit,
+    onSpecialAllowance: () -> Unit,
 ) {
     val isSettings = uiState.target is BlockTarget.ProtectedSettings
     OverlaySurface {
@@ -174,10 +196,48 @@ private fun BlockMessageScreen(
                 .height(56.dp),
         ) { Text(stringResource(R.string.block_go_home)) }
         Spacer(Modifier.height(12.dp))
-        TextButton(onClick = onParentPin) {
-            Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.size(6.dp))
-            Text(stringResource(R.string.block_parent_pin))
+        Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+            TextButton(onClick = onParentPin) {
+                Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(stringResource(R.string.block_parent_pin))
+            }
+            if (uiState.releaseAvailable && !isSettings) {
+                TextButton(onClick = onSpecialAllowance) {
+                    Icon(Icons.Outlined.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(stringResource(R.string.special_allowance_action))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpecialAllowanceDurationScreen(onChoose: (Long) -> Unit, onCancel: () -> Unit) {
+    OverlaySurface {
+        Text(
+            text = stringResource(R.string.special_allowance_action),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.special_allowance_choose_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(28.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            RedeemSpecialAllowanceUseCase.ALLOWED_DURATIONS.forEach { duration ->
+                FilledTonalButton(onClick = { onChoose(duration) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(durationText(duration))
+                }
+            }
+            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.action_cancel))
+            }
         }
     }
 }

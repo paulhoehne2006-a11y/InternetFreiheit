@@ -1,0 +1,350 @@
+package com.example.internet_freiheit.ui.parent.tasks
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.internet_freiheit.R
+import com.example.internet_freiheit.domain.model.ChoreTask
+import com.example.internet_freiheit.domain.model.TaskKind
+import com.example.internet_freiheit.domain.model.TaskSchedule
+import com.example.internet_freiheit.domain.usecase.TaskListItem
+import com.example.internet_freiheit.ui.common.taskKindText
+import com.example.internet_freiheit.ui.common.taskScheduleText
+import com.example.internet_freiheit.ui.components.ConfirmDialog
+import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlin.math.roundToInt
+
+private const val BONUS_STEP_MINUTES = 5
+private const val BONUS_MAX_SLIDER_MINUTES = 120
+private const val TITLE_MAX_LENGTH = 60
+
+@Composable
+fun TasksTab(viewModel: TasksViewModel = hiltViewModel()) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var draft by remember { mutableStateOf<TaskDraft?>(null) }
+    var pendingDelete by remember { mutableStateOf<ChoreTask?>(null) }
+
+    TasksScreen(
+        uiState = uiState,
+        onAdd = { draft = TaskDraft(date = uiState.today) },
+        onEdit = { draft = TaskDraft.from(it, uiState.today) },
+        onSetDone = viewModel::setDoneToday,
+        onDelete = { pendingDelete = it },
+    )
+    draft?.let { current ->
+        TaskDialog(
+            initial = current,
+            today = uiState.today,
+            onSave = {
+                viewModel.save(it)
+                draft = null
+            },
+            onDismiss = { draft = null },
+        )
+    }
+    pendingDelete?.let { task ->
+        ConfirmDialog(
+            title = stringResource(R.string.task_delete),
+            text = stringResource(R.string.task_delete_confirm, task.title),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                viewModel.delete(task.id)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
+}
+
+@Composable
+fun TasksScreen(
+    uiState: TasksUiState,
+    onAdd: () -> Unit,
+    onEdit: (ChoreTask) -> Unit,
+    onSetDone: (Long, Boolean) -> Unit,
+    onDelete: (ChoreTask) -> Unit,
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        if (uiState.isLoading) {
+            CircularProgressIndicator(Modifier.padding(top = 48.dp))
+            return@Box
+        }
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (uiState.items.isEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.tasks_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+            items(uiState.items, key = { it.task.id }) { item ->
+                TaskRow(item, uiState.today, onEdit, onSetDone, onDelete)
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = onAdd,
+            icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+            text = { Text(stringResource(R.string.tasks_add)) },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun TaskRow(
+    item: TaskListItem,
+    today: LocalDate,
+    onEdit: (ChoreTask) -> Unit,
+    onSetDone: (Long, Boolean) -> Unit,
+    onDelete: (ChoreTask) -> Unit,
+) {
+    val colors = InternetFreiheitThemeExtras.statusColors
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onEdit(item.task) },
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (item.isDoneToday) Icons.Outlined.TaskAlt else Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (item.isDoneToday) colors.allowed else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.size(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.task.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = taskKindText(item.task) + " · " + taskScheduleText(item.task.schedule, today),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(
+                        when {
+                            !item.isDueToday -> R.string.task_status_not_due
+                            item.isDoneToday -> R.string.task_status_done
+                            else -> R.string.task_status_open
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (item.isDueToday) {
+                TextButton(onClick = { onSetDone(item.task.id, !item.isDoneToday) }) {
+                    Text(stringResource(if (item.isDoneToday) R.string.task_mark_undone else R.string.task_mark_done))
+                }
+            }
+            IconButton(onClick = { onDelete(item.task) }) {
+                Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.task_delete))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun TaskDialog(
+    initial: TaskDraft,
+    today: LocalDate,
+    onSave: (TaskDraft) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var title by rememberSaveable { mutableStateOf(initial.title) }
+    var kind by rememberSaveable { mutableStateOf(initial.kind) }
+    var bonusMinutes by rememberSaveable { mutableStateOf(initial.bonusMinutes) }
+    var isWeekly by rememberSaveable { mutableStateOf(initial.isWeekly) }
+    var dateEpochDay by rememberSaveable { mutableStateOf(initial.date.toEpochDay()) }
+    var days by remember { mutableStateOf(initial.days) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    val draft = initial.copy(
+        title = title,
+        kind = kind,
+        bonusMinutes = bonusMinutes,
+        isWeekly = isWeekly,
+        date = LocalDate.ofEpochDay(dateEpochDay),
+        days = days,
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(stringResource(if (initial.id == ChoreTask.NEW_ID) R.string.task_dialog_title_new else R.string.task_dialog_title_edit))
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(TITLE_MAX_LENGTH) },
+                    label = { Text(stringResource(R.string.task_title_field)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    TaskKind.entries.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = kind == option,
+                            onClick = { kind = option },
+                            shape = SegmentedButtonDefaults.itemShape(index, TaskKind.entries.size),
+                        ) {
+                            Text(stringResource(if (option == TaskKind.REQUIRED) R.string.task_kind_required else R.string.task_kind_bonus))
+                        }
+                    }
+                }
+                if (kind == TaskKind.BONUS) {
+                    Column {
+                        Text(stringResource(R.string.task_bonus_minutes_label, bonusMinutes), style = MaterialTheme.typography.bodyMedium)
+                        Slider(
+                            value = bonusMinutes.toFloat(),
+                            onValueChange = { bonusMinutes = (it / BONUS_STEP_MINUTES).roundToInt() * BONUS_STEP_MINUTES },
+                            valueRange = BONUS_STEP_MINUTES.toFloat()..BONUS_MAX_SLIDER_MINUTES.toFloat(),
+                            steps = BONUS_MAX_SLIDER_MINUTES / BONUS_STEP_MINUTES - 2,
+                        )
+                    }
+                }
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(false, true).forEachIndexed { index, weekly ->
+                        SegmentedButton(
+                            selected = isWeekly == weekly,
+                            onClick = { isWeekly = weekly },
+                            shape = SegmentedButtonDefaults.itemShape(index, 2),
+                        ) {
+                            Text(stringResource(if (weekly) R.string.task_schedule_weekly else R.string.task_schedule_once))
+                        }
+                    }
+                }
+                if (isWeekly) {
+                    val names = stringArrayResource(R.array.weekdays_short)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DayOfWeek.entries.forEach { day ->
+                            FilterChip(
+                                selected = day in days,
+                                onClick = { days = if (day in days) days - day else days + day },
+                                label = { Text(names[day.ordinal]) },
+                            )
+                        }
+                    }
+                } else {
+                    OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text(taskScheduleText(TaskSchedule.Once(LocalDate.ofEpochDay(dateEpochDay)), today))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(draft) }, enabled = draft.isValid) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = dateEpochDay * MILLIS_PER_DAY,
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis / MILLIS_PER_DAY >= today.toEpochDay()
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let {
+                            dateEpochDay = Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate().toEpochDay()
+                        }
+                        showDatePicker = false
+                    },
+                ) { Text(stringResource(R.string.action_ok)) }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text(stringResource(R.string.action_cancel)) } },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+private const val MILLIS_PER_DAY = 86_400_000L

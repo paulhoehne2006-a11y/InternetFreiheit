@@ -6,6 +6,7 @@ import com.example.internet_freiheit.domain.model.PinVerificationResult
 import com.example.internet_freiheit.domain.model.TaskCompletion
 import com.example.internet_freiheit.domain.model.TaskDayStatus
 import com.example.internet_freiheit.domain.model.TaskEffect
+import com.example.internet_freiheit.domain.repository.EnforcementController
 import com.example.internet_freiheit.domain.repository.ParentAuthRepository
 import com.example.internet_freiheit.domain.repository.TaskRepository
 import com.example.internet_freiheit.domain.time.ClockSource
@@ -29,22 +30,52 @@ class ObserveTodayTasksUseCase @Inject constructor(
     operator fun invoke(): Flow<List<TaskDayStatus>> = combine(
         repository.observeTasks(),
         repository.observeCompletions(),
-        currentDate(),
+        clock.currentDate(),
     ) { tasks, completions, date -> TaskEvaluator.dueOn(tasks, completions, date) }
+}
 
-    private fun currentDate(): Flow<LocalDate> = flow {
-        while (true) {
-            emit(clock.today())
-            val now = LocalDateTime.now(ZoneId.systemDefault())
-            val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay()).toMillis()
-            delay(untilMidnight + MIDNIGHT_SLACK_MILLIS)
-        }
-    }.distinctUntilChanged()
+/** One task in the parents' list. */
+data class TaskListItem(
+    val task: ChoreTask,
+    val isDueToday: Boolean,
+    val isDoneToday: Boolean,
+)
 
-    private companion object {
-        const val MIDNIGHT_SLACK_MILLIS = 1_000L
+data class TaskList(
+    val today: LocalDate,
+    /** Due today first, then the rest; each group by kind and title. */
+    val items: List<TaskListItem>,
+)
+
+/** All tasks for the parents' overview, with today's status. */
+class ObserveTaskListUseCase @Inject constructor(
+    private val repository: TaskRepository,
+    private val clock: ClockSource,
+) {
+    operator fun invoke(): Flow<TaskList> = combine(
+        repository.observeTasks(),
+        repository.observeCompletions(),
+        clock.currentDate(),
+    ) { tasks, completions, date ->
+        val doneToday = completions.filter { it.date == date }.mapTo(HashSet()) { it.taskId }
+        val items = tasks
+            .map { TaskListItem(it, isDueToday = it.isDueOn(date), isDoneToday = it.id in doneToday) }
+            .sortedWith(compareBy({ !it.isDueToday }, { it.task.kind.ordinal }, { it.task.title.lowercase() }))
+        TaskList(date, items)
     }
 }
+
+/** Emits today's date and switches to the new one shortly after midnight. */
+private fun ClockSource.currentDate(): Flow<LocalDate> = flow {
+    while (true) {
+        emit(today())
+        val now = LocalDateTime.now(ZoneId.systemDefault())
+        val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay()).toMillis()
+        delay(untilMidnight + MIDNIGHT_SLACK_MILLIS)
+    }
+}.distinctUntilChanged()
+
+private const val MIDNIGHT_SLACK_MILLIS = 1_000L
 
 /** How today's tasks affect the access rules right now. */
 class GetTaskEffectUseCase @Inject constructor(
@@ -91,7 +122,14 @@ class SetTaskDoneTodayUseCase @Inject constructor(
 class ConfirmTaskWithPinUseCase @Inject constructor(
     private val auth: ParentAuthRepository,
     private val setTaskDoneToday: SetTaskDoneTodayUseCase,
+    private val enforcement: EnforcementController,
 ) {
-    suspend operator fun invoke(taskId: Long, pin: String): PinVerificationResult =
-        auth.verifyPin(pin).also { if (it == PinVerificationResult.Success) setTaskDoneToday(taskId, done = true) }
+    suspend operator fun invoke(taskId: Long, pin: String): PinVerificationResult {
+        val result = auth.verifyPin(pin)
+        if (result == PinVerificationResult.Success) {
+            setTaskDoneToday(taskId, done = true)
+            enforcement.refresh()
+        }
+        return result
+    }
 }

@@ -13,7 +13,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.GppGood
 import androidx.compose.material.icons.outlined.GppMaybe
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.QuickMode
 import com.example.internet_freiheit.domain.model.TimeWindow
+import com.example.internet_freiheit.ui.common.formatClockTime
 import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
 
@@ -38,6 +42,7 @@ import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
 fun DashboardTab(
     onOpenProtection: () -> Unit,
     onOpenApp: (String) -> Unit,
+    onOpenTasks: () -> Unit,
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -47,6 +52,8 @@ fun DashboardTab(
         uiState = uiState,
         onOpenProtection = onOpenProtection,
         onOpenApp = onOpenApp,
+        onEndAllowance = viewModel::endAllowance,
+        onOpenTasks = onOpenTasks,
         onStartMode = viewModel::startMode,
         onStopMode = viewModel::stopMode,
         onScheduleChange = viewModel::setSchedule,
@@ -59,6 +66,8 @@ fun DashboardScreen(
     uiState: DashboardUiState,
     onOpenProtection: () -> Unit,
     onOpenApp: (String) -> Unit,
+    onEndAllowance: () -> Unit,
+    onOpenTasks: () -> Unit,
     onStartMode: (QuickMode, Long?) -> Unit,
     onStopMode: (QuickMode) -> Unit,
     onScheduleChange: (QuickMode, Boolean, TimeWindow) -> Unit,
@@ -78,7 +87,11 @@ fun DashboardScreen(
             } else {
                 items(uiState.warnings, key = { it.toString() }) { WarningCard(it, onOpenProtection) }
             }
+            uiState.today.specialAllowanceEndsAtMillis?.let { endsAt ->
+                item { SpecialAllowanceCard(endsAt, onEndAllowance) }
+            }
             item { SectionTitle(stringResource(R.string.dashboard_today)) }
+            item { TasksSummaryCard(uiState.today, onOpenTasks) }
             item { UsageCard(uiState.usage, onOpenProtection, onOpenApp) }
             item { SectionTitle(stringResource(R.string.dashboard_quick_modes)) }
             items(uiState.quickModes, key = { it.mode }) { mode ->
@@ -110,6 +123,41 @@ private fun ProtectionCompleteCard(onOpenProtection: () -> Unit) {
         iconContainerColor = colors.allowedContainer,
         iconContentColor = colors.onAllowedContainer,
         modifier = Modifier.clickable(onClick = onOpenProtection),
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
+    )
+}
+
+@Composable
+private fun SpecialAllowanceCard(endsAtMillis: Long, onEnd: () -> Unit) {
+    val colors = InternetFreiheitThemeExtras.statusColors
+    SectionCard(
+        icon = Icons.Outlined.LockOpen,
+        title = stringResource(R.string.special_allowance_active_title),
+        subtitle = stringResource(R.string.special_allowance_active_until, formatClockTime(endsAtMillis)),
+        iconContainerColor = colors.limitedContainer,
+        iconContentColor = colors.onLimitedContainer,
+    ) {
+        FilledTonalButton(onClick = onEnd, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.special_allowance_end))
+        }
+    }
+}
+
+@Composable
+private fun TasksSummaryCard(today: DashboardToday, onOpenTasks: () -> Unit) {
+    val colors = InternetFreiheitThemeExtras.statusColors
+    val allDone = today.tasksDone == today.tasksDue
+    SectionCard(
+        icon = Icons.Outlined.TaskAlt,
+        title = stringResource(R.string.tab_tasks),
+        subtitle = if (today.tasksDue == 0) {
+            stringResource(R.string.dashboard_tasks_none)
+        } else {
+            stringResource(R.string.dashboard_tasks_progress, today.tasksDone, today.tasksDue)
+        },
+        iconContainerColor = if (allDone) colors.allowedContainer else colors.limitedContainer,
+        iconContentColor = if (allDone) colors.onAllowedContainer else colors.onLimitedContainer,
+        modifier = Modifier.clickable(onClick = onOpenTasks),
         trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
     )
 }

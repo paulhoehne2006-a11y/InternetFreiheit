@@ -13,7 +13,17 @@ sealed interface BlockTarget {
     data class ProtectedSettings(override val packageName: String) : BlockTarget
 }
 
-enum class BlockStage { MESSAGE, PIN, PARENT_OPTIONS }
+enum class BlockStage {
+    MESSAGE,
+    PIN,
+    PARENT_OPTIONS,
+
+    /** The child picks how long a special allowance should last. */
+    RELEASE_DURATION,
+
+    /** Release PIN entry for the chosen special allowance. */
+    RELEASE_PIN,
+}
 
 data class BlockOverlayState(
     val target: BlockTarget,
@@ -22,8 +32,10 @@ data class BlockOverlayState(
     /** Wall-clock end of a timed lock, e.g. "17:00". */
     val endTimeText: String? = null,
     val stage: BlockStage = BlockStage.MESSAGE,
-    /** Present only while [stage] is [BlockStage.PIN]. */
+    /** Present only while [stage] is [BlockStage.PIN] or [BlockStage.RELEASE_PIN]. */
     val pinController: PinUnlockController? = null,
+    /** A release PIN exists, so the child can ask for a special allowance here. */
+    val releaseAvailable: Boolean = false,
 )
 
 /** User actions on the lock overlay. */
@@ -41,4 +53,13 @@ interface BlockOverlayActions {
     fun openParentArea()
 
     fun cancelParentOptions()
+
+    fun requestSpecialAllowance()
+
+    fun chooseSpecialAllowanceDuration(durationMillis: Long)
+
+    fun onSpecialAllowanceGranted()
+
+    /** Back to the lock message from any special allowance step. */
+    fun cancelSpecialAllowance()
 }

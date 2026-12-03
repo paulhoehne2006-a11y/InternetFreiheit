@@ -13,6 +13,7 @@ import com.example.internet_freiheit.domain.model.InternetPolicy
 import com.example.internet_freiheit.domain.model.MonotonicTimer
 import com.example.internet_freiheit.domain.model.QuickMode
 import com.example.internet_freiheit.domain.model.QuickModeState
+import com.example.internet_freiheit.domain.model.TaskEffect
 import com.example.internet_freiheit.domain.model.TimeWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -46,7 +47,9 @@ class PolicyEngineTest {
         usedMillis: Long = 0L,
         essential: Boolean = false,
         allowance: Boolean = false,
-    ) = AccessContext(rule, essential, if (allowance) 60_000L else 0L, usedMillis, quickModes, time)
+        tasks: TaskEffect = TaskEffect.NONE,
+        deviceAllowanceMillis: Long = 0L,
+    ) = AccessContext(rule, essential, if (allowance) 60_000L else 0L, usedMillis, quickModes, time, tasks, deviceAllowanceMillis)
 
     private fun activeMode(mode: QuickMode, durationMillis: Long? = null) = QuickModeState.default(mode).copy(
         isActive = true,
@@ -190,5 +193,49 @@ class PolicyEngineTest {
         val bedtime = QuickModeState.default(QuickMode.BEDTIME).copy(isScheduleEnabled = true)
         val evening = time(LocalDateTime.of(2026, 12, 2, 20, 0, 30))
         assertEquals(29 * 60_000L + 30_000L, AccessPolicyEngine.nextChangeInMillis(context(rule(), time = evening, quickModes = listOf(bedtime))))
+    }
+
+    @Test
+    fun openRequiredTasksBlockDistractingAppsOnly() {
+        val open = TaskEffect(openRequiredCount = 2, bonusMinutes = 0)
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.TasksOpen(2)),
+            AccessPolicyEngine.evaluate(context(rule(category = AppCategory.GAME), tasks = open)),
+        )
+        assertEquals(
+            AccessDecision.Allowed,
+            AccessPolicyEngine.evaluate(context(rule(category = AppCategory.LEARNING), tasks = open)),
+        )
+    }
+
+    @Test
+    fun bonusMinutesRaiseDailyLimit() {
+        val limited = rule(limit = 30)
+        val used = 40 * 60_000L
+        val withoutBonus = AccessPolicyEngine.evaluate(context(limited, usedMillis = used))
+        assertTrue((withoutBonus as AccessDecision.Blocked).reason is BlockReason.DailyLimitReached)
+        assertEquals(
+            AccessDecision.Allowed,
+            AccessPolicyEngine.evaluate(context(limited, usedMillis = used, tasks = TaskEffect(0, bonusMinutes = 15))),
+        )
+        assertEquals(1440, AccessPolicyEngine.effectiveDailyLimitMinutes(1430, TaskEffect(0, bonusMinutes = 60)))
+    }
+
+    @Test
+    fun deviceAllowancePausesEveryLock() {
+        val punishment = listOf(activeMode(QuickMode.PUNISHMENT))
+        val blocked = rule(accessMode = AccessMode.BLOCKED)
+        assertEquals(
+            AccessDecision.Allowed,
+            AccessPolicyEngine.evaluate(
+                context(blocked, quickModes = punishment, tasks = TaskEffect(3, 0), deviceAllowanceMillis = 60_000L),
+            ),
+        )
+    }
+
+    @Test
+    fun nextChangeIncludesDeviceAllowanceEnd() {
+        val next = AccessPolicyEngine.nextChangeInMillis(context(rule(), deviceAllowanceMillis = 90_000L))
+        assertTrue("expected <= 90s, was $next", next <= 90_000L)
     }
 }

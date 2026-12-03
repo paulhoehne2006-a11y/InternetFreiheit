@@ -1,0 +1,99 @@
+package com.example.internet_freiheit.ui.parent.tasks
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.internet_freiheit.domain.model.ChoreTask
+import com.example.internet_freiheit.domain.model.TaskKind
+import com.example.internet_freiheit.domain.model.TaskSchedule
+import com.example.internet_freiheit.domain.repository.EnforcementController
+import com.example.internet_freiheit.domain.time.ClockSource
+import com.example.internet_freiheit.domain.usecase.DeleteTaskUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveTaskListUseCase
+import com.example.internet_freiheit.domain.usecase.SaveTaskUseCase
+import com.example.internet_freiheit.domain.usecase.SetTaskDoneTodayUseCase
+import com.example.internet_freiheit.domain.usecase.TaskListItem
+import com.example.internet_freiheit.ui.common.WhileUiSubscribed
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.LocalDate
+import javax.inject.Inject
+
+data class TasksUiState(
+    val isLoading: Boolean = true,
+    val today: LocalDate = LocalDate.MIN,
+    val items: List<TaskListItem> = emptyList(),
+)
+
+/** Input of the add/edit dialog; validated before saving. */
+data class TaskDraft(
+    val id: Long = ChoreTask.NEW_ID,
+    val title: String = "",
+    val kind: TaskKind = TaskKind.REQUIRED,
+    val bonusMinutes: Int = DEFAULT_BONUS_MINUTES,
+    val isWeekly: Boolean = false,
+    val date: LocalDate,
+    val days: Set<DayOfWeek> = emptySet(),
+    val createdAtMillis: Long = 0L,
+) {
+    val isValid: Boolean
+        get() = title.isNotBlank() && (!isWeekly || days.isNotEmpty())
+
+    companion object {
+        const val DEFAULT_BONUS_MINUTES = 15
+
+        fun from(task: ChoreTask, today: LocalDate): TaskDraft = TaskDraft(
+            id = task.id,
+            title = task.title,
+            kind = task.kind,
+            bonusMinutes = task.bonusMinutes.takeIf { it > 0 } ?: DEFAULT_BONUS_MINUTES,
+            isWeekly = task.schedule is TaskSchedule.Weekly,
+            date = (task.schedule as? TaskSchedule.Once)?.date ?: today,
+            days = (task.schedule as? TaskSchedule.Weekly)?.days.orEmpty(),
+            createdAtMillis = task.createdAtMillis,
+        )
+    }
+}
+
+@HiltViewModel
+class TasksViewModel @Inject constructor(
+    observeTaskList: ObserveTaskListUseCase,
+    private val saveTask: SaveTaskUseCase,
+    private val deleteTask: DeleteTaskUseCase,
+    private val setTaskDoneToday: SetTaskDoneTodayUseCase,
+    private val enforcement: EnforcementController,
+    private val clock: ClockSource,
+) : ViewModel() {
+
+    val uiState: StateFlow<TasksUiState> = observeTaskList()
+        .map { TasksUiState(isLoading = false, today = it.today, items = it.items) }
+        .stateIn(viewModelScope, WhileUiSubscribed, TasksUiState())
+
+    fun save(draft: TaskDraft) {
+        if (!draft.isValid) return
+        val task = ChoreTask(
+            id = draft.id,
+            title = draft.title.trim(),
+            kind = draft.kind,
+            bonusMinutes = if (draft.kind == TaskKind.BONUS) draft.bonusMinutes.coerceIn(0, ChoreTask.MAX_BONUS_MINUTES) else 0,
+            schedule = if (draft.isWeekly) TaskSchedule.Weekly(draft.days) else TaskSchedule.Once(draft.date),
+            createdAtMillis = if (draft.id == ChoreTask.NEW_ID) clock.currentTimeMillis() else draft.createdAtMillis,
+        )
+        changeAndEnforce { saveTask(task) }
+    }
+
+    fun delete(taskId: Long) = changeAndEnforce { deleteTask(taskId) }
+
+    fun setDoneToday(taskId: Long, done: Boolean) = changeAndEnforce { setTaskDoneToday(taskId, done) }
+
+    /** Task changes can lock or unlock apps right away. */
+    private fun changeAndEnforce(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            change()
+            enforcement.refresh()
+        }
+    }
+}

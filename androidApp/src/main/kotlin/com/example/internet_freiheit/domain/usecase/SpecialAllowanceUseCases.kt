@@ -7,7 +7,9 @@ import com.example.internet_freiheit.domain.repository.ParentAuthRepository
 import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
 import com.example.internet_freiheit.domain.security.PinPolicy
+import com.example.internet_freiheit.domain.time.ClockSource
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
 class ObserveReleasePinConfiguredUseCase @Inject constructor(
@@ -19,9 +21,10 @@ class ObserveReleasePinConfiguredUseCase @Inject constructor(
 class SetReleasePinUseCase @Inject constructor(
     private val auth: ParentAuthRepository,
 ) {
-    suspend operator fun invoke(pin: String) {
+    /** Returns false if [pin] equals the parent PIN; nothing is changed then. */
+    suspend operator fun invoke(pin: String): Boolean {
         require(PinPolicy.isValidPin(pin)) { "PIN must consist of ${PinPolicy.PIN_LENGTH} digits" }
-        auth.setReleasePin(pin)
+        return auth.setReleasePin(pin)
     }
 }
 
@@ -72,5 +75,15 @@ class EndSpecialAllowanceUseCase @Inject constructor(
     operator fun invoke() {
         session.endDeviceAllowance()
         enforcement.refresh()
+    }
+}
+
+/** Wall-clock end of the running special allowance; null while none is active. */
+class ObserveSpecialAllowanceEndUseCase @Inject constructor(
+    private val session: ParentSessionRepository,
+    private val clock: ClockSource,
+) {
+    operator fun invoke(): Flow<Long?> = session.deviceAllowanceEndsAt.map { endsAtElapsed ->
+        endsAtElapsed?.let { clock.currentTimeMillis() + (it - clock.elapsedRealtime()) }
     }
 }

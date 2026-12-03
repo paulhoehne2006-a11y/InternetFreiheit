@@ -45,6 +45,8 @@ fun ProtectionTab(
     viewModel: ProtectionViewModel = hiltViewModel(),
 ) {
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val isReleasePinConfigured by viewModel.isReleasePinConfigured.collectAsStateWithLifecycle()
+    val releasePinDialog by viewModel.releasePinDialog.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     val onSetUp = rememberProtectionItemLauncher(
@@ -113,6 +115,13 @@ fun ProtectionTab(
                 }
             }
             item {
+                ReleasePinCard(
+                    isConfigured = isReleasePinConfigured,
+                    onSet = viewModel::openReleasePinDialog,
+                    onRemove = viewModel::removeReleasePin,
+                )
+            }
+            item {
                 SectionCard(
                     icon = Icons.Outlined.Info,
                     title = stringResource(R.string.protection_limits_title),
@@ -120,6 +129,13 @@ fun ProtectionTab(
                 )
             }
         }
+    }
+    releasePinDialog?.let { dialog ->
+        ReleasePinDialog(
+            state = dialog,
+            onSave = viewModel::saveReleasePin,
+            onDismiss = viewModel::closeReleasePinDialog,
+        )
     }
 }
 

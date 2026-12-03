@@ -16,12 +16,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -33,18 +40,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.AccessDecision
 import com.example.internet_freiheit.domain.model.BlockReason
 import com.example.internet_freiheit.domain.model.QuickMode
+import com.example.internet_freiheit.domain.model.TaskDayStatus
+import com.example.internet_freiheit.domain.model.TaskKind
 import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.domain.usecase.AppTodayStatus
+import com.example.internet_freiheit.domain.usecase.RedeemSpecialAllowanceUseCase
+import com.example.internet_freiheit.ui.auth.lock.PinUnlockRoute
 import com.example.internet_freiheit.ui.common.durationText
 import com.example.internet_freiheit.ui.common.formatClockTime
 import com.example.internet_freiheit.ui.common.formatMinuteOfDay
 import com.example.internet_freiheit.ui.common.icon
+import com.example.internet_freiheit.ui.common.taskKindText
 import com.example.internet_freiheit.ui.components.AppIcon
 import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.theme.InternetFreiheitTheme
@@ -56,7 +70,37 @@ fun ChildHomeRoute(
     viewModel: ChildHomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    ChildHomeScreen(uiState = uiState, onOpenParentArea = onOpenParentArea)
+    val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
+    val isChoosingDuration by viewModel.isChoosingAllowanceDuration.collectAsStateWithLifecycle()
+
+    ChildHomeScreen(
+        uiState = uiState,
+        onOpenParentArea = onOpenParentArea,
+        onReportTaskDone = viewModel::requestTaskConfirmation,
+        onRequestSpecialAllowance = viewModel::startSpecialAllowance,
+    )
+    if (isChoosingDuration) {
+        AllowanceDurationDialog(
+            onChoose = viewModel::chooseAllowanceDuration,
+            onDismiss = viewModel::cancelSpecialAllowance,
+        )
+    }
+    pinRequest?.let { request ->
+        Dialog(
+            onDismissRequest = viewModel::closePin,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                PinUnlockRoute(
+                    controller = request.controller,
+                    onUnlocked = viewModel::onPinAccepted,
+                    onRecoveryVerified = viewModel::closePin,
+                    showRecoveryOption = false,
+                    onCancel = viewModel::closePin,
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,6 +108,8 @@ fun ChildHomeRoute(
 fun ChildHomeScreen(
     uiState: ChildHomeUiState,
     onOpenParentArea: () -> Unit,
+    onReportTaskDone: (TaskDayStatus) -> Unit,
+    onRequestSpecialAllowance: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -97,10 +143,15 @@ fun ChildHomeScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (uiState.modes.isEmpty()) {
-                    item { FreeCard() }
-                } else {
-                    items(uiState.modes, key = { it.mode }) { ModeCard(it) }
+                val allowanceEnd = uiState.specialAllowanceEndsAtMillis
+                when {
+                    allowanceEnd != null -> item { SpecialAllowanceCard(allowanceEnd) }
+                    uiState.modes.isEmpty() -> item { FreeCard() }
+                    else -> items(uiState.modes, key = { it.mode }) { ModeCard(it) }
+                }
+                if (uiState.tasks.isNotEmpty()) {
+                    item { SectionTitle(stringResource(R.string.child_section_tasks)) }
+                    item { TasksCard(uiState.tasks, onReportTaskDone) }
                 }
                 if (!uiState.isDeviceLocked) {
                     item { SectionTitle(stringResource(R.string.child_section_time)) }
@@ -121,6 +172,20 @@ fun ChildHomeScreen(
                         item { AppListCard(uiState.blockedApps) { blockedText(it) } }
                     }
                 }
+                if (uiState.canRequestSpecialAllowance) {
+                    item {
+                        OutlinedButton(
+                            onClick = onRequestSpecialAllowance,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                        ) {
+                            Icon(Icons.Outlined.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(8.dp))
+                            Text(stringResource(R.string.special_allowance_action))
+                        }
+                    }
+                }
             }
         }
     }
@@ -135,6 +200,96 @@ private fun FreeCard() {
         subtitle = stringResource(R.string.child_free_body),
         iconContainerColor = colors.allowedContainer,
         iconContentColor = colors.onAllowedContainer,
+    )
+}
+
+@Composable
+private fun SpecialAllowanceCard(endsAtMillis: Long) {
+    val colors = InternetFreiheitThemeExtras.statusColors
+    SectionCard(
+        icon = Icons.Outlined.LockOpen,
+        title = stringResource(R.string.special_allowance_active_title),
+        subtitle = stringResource(R.string.special_allowance_active_until, formatClockTime(endsAtMillis)),
+        iconContainerColor = colors.allowedContainer,
+        iconContentColor = colors.onAllowedContainer,
+    )
+}
+
+@Composable
+private fun TasksCard(tasks: List<TaskDayStatus>, onReportDone: (TaskDayStatus) -> Unit) {
+    val colors = InternetFreiheitThemeExtras.statusColors
+    ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            tasks.forEach { status ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = if (status.isDone) Icons.Outlined.TaskAlt else Icons.Outlined.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = if (status.isDone) colors.allowed else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.size(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = status.task.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = taskKindText(status.task),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.size(12.dp))
+                    if (status.isDone) {
+                        Text(
+                            text = stringResource(R.string.child_task_confirmed),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        FilledTonalButton(onClick = { onReportDone(status) }) {
+                            Text(stringResource(R.string.child_task_report_done))
+                        }
+                    }
+                }
+            }
+            if (tasks.any { it.task.kind == TaskKind.REQUIRED && !it.isDone }) {
+                Text(
+                    text = stringResource(R.string.child_tasks_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AllowanceDurationDialog(onChoose: (Long) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.LockOpen, contentDescription = null) },
+        title = { Text(stringResource(R.string.special_allowance_action)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.special_allowance_choose_body))
+                RedeemSpecialAllowanceUseCase.ALLOWED_DURATIONS.forEach { duration ->
+                    OutlinedButton(onClick = { onChoose(duration) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(durationText(duration))
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -255,6 +410,8 @@ private fun ChildHomePreview() {
                 ),
             ),
             onOpenParentArea = {},
+            onReportTaskDone = {},
+            onRequestSpecialAllowance = {},
         )
     }
 }
