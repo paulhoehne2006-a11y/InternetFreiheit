@@ -9,6 +9,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
@@ -48,6 +52,7 @@ fun PinUnlockRoute(
 ) {
     val uiState by controller.uiState.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
+    var lastHandledErrorId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
 
     LaunchedEffect(uiState.isUnlocked) {
         if (uiState.isUnlocked) {
@@ -62,7 +67,10 @@ fun PinUnlockRoute(
         }
     }
     LaunchedEffect(uiState.errorEventId) {
-        if (uiState.errorEventId > 0) haptic.performHapticFeedback(HapticFeedbackType.Reject)
+        if (uiState.errorEventId > lastHandledErrorId) {
+            lastHandledErrorId = uiState.errorEventId
+            haptic.performHapticFeedback(HapticFeedbackType.Reject)
+        }
     }
 
     PinLockScreen(
@@ -84,6 +92,15 @@ fun PinLockScreen(
     showRecoveryOption: Boolean = true,
     onCancel: (() -> Unit)? = null,
 ) {
+    var lastHandledErrorId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
+    var shakeEventId by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(uiState.errorEventId) {
+        if (uiState.errorEventId > lastHandledErrorId) {
+            lastHandledErrorId = uiState.errorEventId
+            shakeEventId = uiState.errorEventId
+        }
+    }
+
     val isRecovery = uiState.mode == LockInputMode.RECOVERY_CODE
     val message = when {
         uiState.isLockedOut -> stringResource(
@@ -142,7 +159,7 @@ fun PinLockScreen(
         ),
         digitCount = uiState.mode.length,
         filledDigits = uiState.enteredDigits,
-        errorEventId = uiState.errorEventId,
+        errorEventId = shakeEventId,
         message = message,
         isMessageError = uiState.isLockedOut || uiState.feedback != null,
         keypadEnabled = uiState.acceptsInput,

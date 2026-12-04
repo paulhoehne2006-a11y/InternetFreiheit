@@ -48,8 +48,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +89,7 @@ fun PinSetupRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val showingRecoveryCode = uiState.step == PinSetupStep.RECOVERY_CODE && !uiState.isCompleted
+    var lastHandledErrorId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
 
     DisposableEffect(showingRecoveryCode) {
         onRecoveryCodeVisibleChanged(showingRecoveryCode)
@@ -96,7 +99,10 @@ fun PinSetupRoute(
     LaunchedEffect(uiState.isCompleted) { if (uiState.isCompleted) onCompleted() }
     LaunchedEffect(uiState.isAborted) { if (uiState.isAborted) onAborted() }
     LaunchedEffect(uiState.errorEventId) {
-        if (uiState.errorEventId > 0) haptic.performHapticFeedback(HapticFeedbackType.Reject)
+        if (uiState.errorEventId > lastHandledErrorId) {
+            lastHandledErrorId = uiState.errorEventId
+            haptic.performHapticFeedback(HapticFeedbackType.Reject)
+        }
     }
 
     PinSetupScreen(
@@ -123,6 +129,15 @@ fun PinSetupScreen(
     onFinish: () -> Unit,
     onCopyRecoveryCode: () -> Unit = {},
 ) {
+    var lastHandledErrorId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
+    var shakeEventId by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(uiState.errorEventId) {
+        if (uiState.errorEventId > lastHandledErrorId) {
+            lastHandledErrorId = uiState.errorEventId
+            shakeEventId = uiState.errorEventId
+        }
+    }
+
     // Prevent system back from skipping the one-time recovery code or popping into a stale setup step.
     BackHandler(enabled = uiState.step == PinSetupStep.RECOVERY_CODE) {}
 
@@ -180,7 +195,7 @@ fun PinSetupScreen(
                 subtitle = subtitle,
                 digitCount = PinPolicy.PIN_LENGTH,
                 filledDigits = uiState.enteredDigits,
-                errorEventId = uiState.errorEventId,
+                errorEventId = shakeEventId,
                 message = message,
                 isMessageError = uiState.error != null && !uiState.isBusy,
                 keypadEnabled = uiState.acceptsInput,

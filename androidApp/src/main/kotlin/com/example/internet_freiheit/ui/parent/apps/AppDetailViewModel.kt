@@ -53,7 +53,8 @@ class AppDetailViewModel @Inject constructor(
     private val clock: ClockSource,
 ) : ViewModel() {
 
-    private val packageName: String = savedStateHandle.toRoute<AppRoute.AppDetail>().packageName
+    private val packageName: String = savedStateHandle.get<String>("packageName")
+        ?: savedStateHandle.toRoute<AppRoute.AppDetail>().packageName
     private val writeMutex = Mutex()
     private val messageQueue = UiMessageQueue()
 

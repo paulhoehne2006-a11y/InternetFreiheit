@@ -5,6 +5,7 @@ import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,7 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +79,8 @@ private val CHILD_BUDGET_CATEGORIES = listOf(
 )
 
 private val CATEGORY_BUDGET_PRESETS: List<Int?> = listOf(null, 30, 45, 60, 90, 120)
+private val BREAK_USE_PRESETS: List<Int> = listOf(30, 45, 60)
+private val BREAK_DURATION_PRESETS: List<Int> = listOf(5, 10, 15)
 
 @Composable
 fun ProtectionTab(
@@ -88,7 +91,7 @@ fun ProtectionTab(
     val message by viewModel.messages.current.collectAsStateWithLifecycle()
     val releasePinDialog by viewModel.releasePinDialog.collectAsStateWithLifecycle()
     val authenticatorDialog by viewModel.authenticatorDialog.collectAsStateWithLifecycle()
-    var editingBudgetCategory by remember { mutableStateOf<AppCategory?>(null) }
+    var editingBudgetCategory by rememberSaveable { mutableStateOf<AppCategory?>(null) }
     val context = LocalContext.current
     UiMessageEffect(message, LocalSnackbarHostState.current, viewModel.messages::shown)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
@@ -173,13 +176,12 @@ fun ProtectionTab(
             item { RemoteControlSection() }
             item { GroupTitle(stringResource(R.string.protection_group_child)) }
             item {
-                SectionCard(
-                    icon = Icons.Outlined.SelfImprovement,
-                    title = stringResource(R.string.protection_break_title),
-                    subtitle = stringResource(R.string.protection_break_body),
-                    trailing = {
-                        Switch(checked = uiState.breakReminderEnabled, onCheckedChange = viewModel::setBreakReminder)
-                    },
+                ScreenBreakCard(
+                    enabled = uiState.breakReminderEnabled,
+                    useMinutes = uiState.breakUseMinutes,
+                    durationMinutes = uiState.breakDurationMinutes,
+                    onToggle = viewModel::setBreakReminder,
+                    onPolicyChange = viewModel::setBreakPolicy,
                 )
             }
             item {
@@ -222,6 +224,85 @@ fun ProtectionTab(
             },
             onDismiss = { editingBudgetCategory = null },
         )
+    }
+}
+
+@Composable
+private fun ScreenBreakCard(
+    enabled: Boolean,
+    useMinutes: Int,
+    durationMinutes: Int,
+    onToggle: (Boolean) -> Unit,
+    onPolicyChange: (useMinutes: Int, breakMinutes: Int) -> Unit,
+) {
+    SectionCard(
+        icon = Icons.Outlined.SelfImprovement,
+        title = stringResource(R.string.protection_break_title),
+        subtitle = stringResource(R.string.protection_break_body, useMinutes, durationMinutes),
+        trailing = {
+            Switch(checked = enabled, onCheckedChange = onToggle)
+        },
+    ) {
+        if (enabled) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            BreakOptionRow(
+                label = stringResource(R.string.protection_break_use_label),
+                options = BREAK_USE_PRESETS,
+                selectedMinutes = useMinutes,
+                onSelect = { selected ->
+                    if (selected != useMinutes) onPolicyChange(selected, durationMinutes)
+                },
+            )
+            BreakOptionRow(
+                label = stringResource(R.string.protection_break_duration_label),
+                options = BREAK_DURATION_PRESETS,
+                selectedMinutes = durationMinutes,
+                onSelect = { selected ->
+                    if (selected != durationMinutes) onPolicyChange(useMinutes, selected)
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BreakOptionRow(
+    label: String,
+    options: List<Int>,
+    selectedMinutes: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            options.forEach { minutes ->
+                val selected = selectedMinutes == minutes
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelect(minutes) },
+                    label = { Text(stringResource(R.string.duration_minutes, minutes)) },
+                    leadingIcon = if (selected) {
+                        {
+                            Icon(
+                                Icons.Outlined.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
     }
 }
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -175,7 +176,7 @@ fun ChildHomeScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (uiState.loadFailed) item { LoadFailedCard(onRetry) }
+                if (uiState.loadFailed) item(key = "load_failed") { LoadFailedCard(uiState.isRetrying, onRetry) }
                 val allowanceEnd = uiState.specialAllowanceEndsAtMillis
                 if (allowanceEnd != null) item { SpecialAllowanceCard(allowanceEnd) }
                 when {
@@ -204,11 +205,11 @@ fun ChildHomeScreen(
                             )
                         }
                     } else {
-                        item { AppListCard(uiState.restrictedApps) { restrictedText(it) } }
+                        appStatusItems("restricted", uiState.restrictedApps) { restrictedText(it) }
                     }
                     if (uiState.blockedApps.isNotEmpty()) {
                         item { SectionTitle(stringResource(R.string.child_section_blocked)) }
-                        item { AppListCard(uiState.blockedApps) { blockedText(it) } }
+                        appStatusItems("blocked", uiState.blockedApps) { blockedText(it) }
                     }
                 }
                 if (uiState.canRequestSpecialAllowance) {
@@ -231,7 +232,7 @@ fun ChildHomeScreen(
 }
 
 @Composable
-private fun LoadFailedCard(onRetry: () -> Unit) {
+private fun LoadFailedCard(isRetrying: Boolean, onRetry: () -> Unit) {
     SectionCard(
         icon = Icons.Outlined.ErrorOutline,
         title = stringResource(R.string.child_load_failed_title),
@@ -239,7 +240,18 @@ private fun LoadFailedCard(onRetry: () -> Unit) {
         iconContainerColor = MaterialTheme.colorScheme.errorContainer,
         iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
-        FilledTonalButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) {
+        FilledTonalButton(
+            onClick = onRetry,
+            enabled = !isRetrying,
+            modifier = Modifier.align(Alignment.End),
+        ) {
+            if (isRetrying) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.size(8.dp))
+            }
             Text(stringResource(R.string.action_retry))
         }
     }
@@ -489,36 +501,44 @@ private fun SectionTitle(text: String) {
     )
 }
 
+private fun LazyListScope.appStatusItems(
+    keyPrefix: String,
+    apps: List<AppTodayStatus>,
+    detail: @Composable (AppTodayStatus) -> String,
+) {
+    items(
+        items = apps,
+        key = { "$keyPrefix:${it.packageName}" },
+        contentType = { "app_status_row" },
+    ) { app ->
+        AppStatusRow(app = app, detail = detail(app))
+    }
+}
+
 @Composable
-private fun AppListCard(apps: List<AppTodayStatus>, detail: @Composable (AppTodayStatus) -> String) {
+private fun AppStatusRow(app: AppTodayStatus, detail: String) {
     ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-        Column(
-            modifier = Modifier.padding(vertical = 8.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            apps.forEach { app ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppIcon(app.packageName, size = 36.dp)
-                    Spacer(Modifier.size(14.dp))
-                    Text(
-                        text = app.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.size(12.dp))
-                    Text(
-                        text = detail(app),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            AppIcon(app.packageName, size = 36.dp)
+            Spacer(Modifier.size(14.dp))
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.size(12.dp))
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

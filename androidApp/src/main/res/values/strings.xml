@@ -257,7 +257,7 @@
     <string name="lock_warning_reason_break">Dann ist eine Bildschirmpause dran.</string>
     <string name="lock_warning_reason_other">Speichere, was du gerade machst.</string>
     <string name="protection_break_title">Bildschirmpausen</string>
-    <string name="protection_break_body">Nach 45 Minuten am Stück sind Spiele, Videos, Social Media und Browser 10 Minuten pausiert. Ist der Bildschirm 5 Minuten aus, beginnt die Zeit neu.</string>
+    <string name="protection_break_body">Nach %1$d Minuten am Stück sind Spiele, Videos, Social Media und Browser %2$d Minuten pausiert. Ist der Bildschirm 5 Minuten aus, beginnt die Zeit neu.</string>
     <string name="block_title_break">Bildschirmpause</string>
     <string name="block_title_break_until">Bildschirmpause bis %1$s Uhr</string>
     <string name="block_body_break">Du warst lange am Stück am Handy. Mach kurz etwas anderes – danach geht es weiter.</string>
@@ -664,4 +664,28 @@ Schlüssel: %2$s</string>
     <string name="tamper_log_filter_all">Alle</string>
     <string name="tamper_log_filter_incidents">Nur Vorfälle</string>
     <string name="tamper_log_no_incidents">Keine Vorfälle protokolliert.</string>
+
+    <!-- Block screen polish -->
+    <string name="block_reward_redeemed">+%1$d Min. eingelöst</string>
+    <string name="block_this_app">diese App</string>
+
+    <!-- Weekly report task ratio -->
+    <string name="weekly_report_tasks_ratio">%1$d / %2$d</string>
+
+    <!-- Configurable screen breaks & category budget feedback -->
+    <string name="protection_break_use_label">Nutzungszeit</string>
+    <string name="protection_break_duration_label">Pausendauer</string>
+    <string name="protection_break_policy_saved">Bildschirmpause gespeichert: nach %1$d Min. für %2$d Min.</string>
+    <string name="protection_category_budget_saved">Tagesbudget gespeichert (%1$d Min.).</string>
+    <string name="protection_category_budget_cleared">Tagesbudget entfernt.</string>
+
+    <!-- Remote control copy & custom HTTPS server -->
+    <string name="remote_copy">Kopieren</string>
+    <string name="remote_copied">Kopiert</string>
+    <string name="remote_custom_server_toggle">Eigener ntfy-Server (https://…)</string>
+    <string name="remote_server_url_label">Server-Adresse</string>
+    <string name="remote_server_url_hint">Nur verschlüsselte https://-Adressen ohne Zugangsdaten.</string>
+    <string name="remote_server_url_invalid">Bitte eine gültige https://-Adresse eingeben.</string>
+    <string name="remote_server_url_saved">Server-Adresse gespeichert.</string>
+    <string name="remote_server_reset">Standard (ntfy.sh)</string>
 </resources>

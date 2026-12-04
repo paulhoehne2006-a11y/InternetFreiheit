@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,8 @@ import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.components.StatusBadge
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
 
+private enum class ReleaseSwitchTarget { PIN, AUTHENTICATOR }
+
 /** Release PIN or authenticator for remote special allowances: set up, change or remove. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -45,9 +48,9 @@ internal fun ReleasePinCard(
 ) {
     val isConfigured = method != ReleaseMethod.NONE
     val colors = InternetFreiheitThemeExtras.statusColors
-    var confirmRemove by remember { mutableStateOf(false) }
+    var confirmRemove by rememberSaveable { mutableStateOf(false) }
     /** Switching between PIN and authenticator replaces the other one; asked once before. */
-    var pendingSwitch by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingSwitch by rememberSaveable { mutableStateOf<ReleaseSwitchTarget?>(null) }
     SectionCard(
         icon = Icons.Outlined.LockOpen,
         title = stringResource(R.string.release_pin_title),
@@ -73,10 +76,22 @@ internal fun ReleasePinCard(
             if (isConfigured) {
                 TextButton(onClick = { confirmRemove = true }) { Text(stringResource(R.string.release_pin_remove)) }
             }
-            FilledTonalButton(onClick = { if (method == ReleaseMethod.AUTHENTICATOR) pendingSwitch = onSetPin else onSetPin() }) {
+            FilledTonalButton(
+                onClick = {
+                    if (method == ReleaseMethod.AUTHENTICATOR) pendingSwitch = ReleaseSwitchTarget.PIN else onSetPin()
+                },
+            ) {
                 Text(stringResource(if (method == ReleaseMethod.PIN) R.string.release_pin_change else R.string.release_use_pin))
             }
-            FilledTonalButton(onClick = { if (method == ReleaseMethod.PIN) pendingSwitch = onSetUpAuthenticator else onSetUpAuthenticator() }) {
+            FilledTonalButton(
+                onClick = {
+                    if (method == ReleaseMethod.PIN) {
+                        pendingSwitch = ReleaseSwitchTarget.AUTHENTICATOR
+                    } else {
+                        onSetUpAuthenticator()
+                    }
+                },
+            ) {
                 Text(
                     stringResource(
                         if (method == ReleaseMethod.AUTHENTICATOR) R.string.release_authenticator_renew else R.string.release_use_authenticator,
@@ -85,16 +100,16 @@ internal fun ReleasePinCard(
             }
         }
     }
-    pendingSwitch?.let { proceed ->
+    pendingSwitch?.let { target ->
         ConfirmDialog(
             title = stringResource(R.string.release_switch_title),
             text = stringResource(
-                if (method == ReleaseMethod.PIN) R.string.release_switch_to_authenticator else R.string.release_switch_to_pin,
+                if (target == ReleaseSwitchTarget.AUTHENTICATOR) R.string.release_switch_to_authenticator else R.string.release_switch_to_pin,
             ),
             confirmLabel = stringResource(R.string.action_next),
             onConfirm = {
                 pendingSwitch = null
-                proceed()
+                if (target == ReleaseSwitchTarget.AUTHENTICATOR) onSetUpAuthenticator() else onSetPin()
             },
             onDismiss = { pendingSwitch = null },
         )

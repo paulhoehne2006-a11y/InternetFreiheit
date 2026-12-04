@@ -68,7 +68,7 @@ private enum class TamperLogFilter(@param:StringRes val labelRes: Int) {
 @Composable
 fun TamperLogTab(viewModel: TamperLogViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var showClearDialog by remember { mutableStateOf(false) }
+    var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(TamperLogFilter.ALL) }
 
     val visibleEntries = remember(uiState.entries, filter) {

@@ -10,10 +10,10 @@ Das Kind sieht jederzeit, was gerade gilt und wie es selbst mehr Zeit bekommt (A
 - **Ferienmodus:** nutzt an Wochentagen automatisch die Wochenend-Regeln (Wochenend-Zeitfenster und -Tageslimits).
 - **Schnell-Modi:** Lern-Modus, Schlafenszeit (mit Zeitplan, „Heute beenden“), Sofort-Sperre. Laufende Modi lassen sich um +15/+30 Min verlängern.
 - **Aufgaben und Belohnungen:** Pflicht-Aufgaben sperren Spiele, Videos, Social Media und Browser, bis die Eltern sie bestätigen. Bonus-Aufgaben füllen ein Guthaben, das das Kind selbst einlösen kann, auch direkt auf dem Sperrbildschirm.
-- **Bildschirmpausen:** Nach 45 Minuten am Stück gibt es 10 Minuten Pause. Gilt auch über einen Neustart hinweg.
+- **Bildschirmpausen:** Konfigurierbare Nutzungs- und Pausendauern (Standard: 45 Minuten am Stück, danach 10 Minuten Pause; einstellbar 15–180 Min. Nutzung und 5–60 Min. Pause). Gilt auch über einen Neustart hinweg.
 - **Internet-Sperre:** Ein lokaler VPN schneidet einzelne Apps oder alle vom Netz ab. Es wird kein Datenverkehr nach außen umgeleitet.
 - **Sonderfreigabe:** Das Kind bekommt mit Freigabe-PIN oder Authenticator-Code 15/30/60 Minuten Extra-Zeit.
-- **Fernsteuerung vom iPhone:** Freigeben, Sperren und Lernzeit per Kurzbefehl über ntfy.sh, signiert mit einem geheimen Schlüssel.
+- **Fernsteuerung vom iPhone:** Freigeben, Sperren und Lernzeit per Kurzbefehl über `ntfy.sh` oder einen optionalen eigenen `https://`-`ntfy`-Server, signiert mit einem geheimen Schlüssel.
 - **Protokoll und Wochenbericht:** Manipulationsversuche, Neustarts, Zeitänderungen, Freigaben.
 
 ### Vorrang der Regeln
@@ -74,7 +74,7 @@ Ein Modul `androidApp` mit Kotlin, Jetpack Compose, Hilt, Room und DataStore.
 
 - Die **Unit-Tests** prüfen Regel-Logik (inkl. Ferienmodus und Kategorie-Tagesbudgets), Zeitfenster, Pausen, Belohnungen, Uhrzeit-Schutz, Settings-Guard-Erkennung, PIN-Sperre/TOTP-Replay-Schutz, Einrichtungsablauf und Fernsteuerungs-Codec.
 - Die **Gerätetests** (Emulator oder Handy) prüfen alle Datenbank-Migrationen (Schema 1 → 5), das Belohnungskonto mit echter Datenbank sowie Compose-UI-Guards.
-- **CI-Workflow:** `.github/workflows/ci.yml` führt bei jedem Push auf `main` und bei Pull Requests automatisch Unit-Tests, `lintDebug`, Debug- und Release-Build sowie die Kompilierung der Android-Tests mit JDK 21 aus.
+- **CI-Workflow & APK-Download:** `.github/workflows/ci.yml` führt bei jedem Push auf `main` und bei Pull Requests automatisch Unit-Tests, `lintDebug`, Debug- und Release-Build sowie die Kompilierung der Android-Tests mit JDK 21 aus und lädt die gebaute Debug- und Release-APK als GitHub-Actions-Artefakte (`internet-freiheit-debug-apk`, `internet-freiheit-release-apk`) zum direkten Download aufs Handy hoch.
 
 ### Release-Signing
 

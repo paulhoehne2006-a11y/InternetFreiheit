@@ -7,9 +7,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +26,8 @@ import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,10 +35,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -46,8 +54,9 @@ import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.ui.common.formatClockTime
 import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
-import java.text.DateFormat
-import java.util.Date
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 fun DashboardTab(
@@ -122,12 +131,33 @@ fun DashboardScreen(
             }
             item { SectionTitle(stringResource(R.string.dashboard_usage)) }
             item { UsageCard(uiState.usage, onOpenProtection, onOpenApp) }
-            uiState.weeklyReport?.let { report ->
-                item { SectionTitle(stringResource(R.string.weekly_report_title)) }
-                item { WeeklyReportCard(report, onOpenApp) }
+            item { SectionTitle(stringResource(R.string.weekly_report_title)) }
+            item {
+                val report = uiState.weeklyReport
+                if (report != null) {
+                    WeeklyReportCard(report, onOpenApp)
+                } else {
+                    WeeklyReportLoadingCard()
+                }
             }
             item { SectionTitle(stringResource(R.string.dashboard_internet)) }
             item { InternetCard(uiState, onBlockAllInternetChange) }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyReportLoadingCard() {
+    ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 112.dp)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(28.dp))
         }
     }
 }
@@ -159,14 +189,17 @@ private fun ProtectionCompleteCard(onOpenProtection: () -> Unit) {
 @Composable
 private fun ClockChangedCard(onConfirm: () -> Unit) {
     val colors = InternetFreiheitThemeExtras.statusColors
+    val locale = LocalLocale.current.platformLocale
+    val formattedDeviceTime = remember(locale) {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withLocale(locale)
+            .format(ZonedDateTime.now())
+    }
     SectionCard(
         icon = Icons.Outlined.Schedule,
         title = stringResource(R.string.clock_changed_title),
         // Date and time, as a wrong date is just as much of a problem as a wrong hour.
-        subtitle = stringResource(
-            R.string.clock_changed_body,
-            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()),
-        ),
+        subtitle = stringResource(R.string.clock_changed_body, formattedDeviceTime),
         iconContainerColor = colors.blockedContainer,
         iconContentColor = colors.onBlockedContainer,
     ) {
