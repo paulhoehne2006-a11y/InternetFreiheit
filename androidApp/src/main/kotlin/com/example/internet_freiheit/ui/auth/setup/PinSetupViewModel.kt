@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.example.internet_freiheit.domain.model.PinVerificationResult
+import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.security.PinPolicy
 import com.example.internet_freiheit.domain.usecase.AuthorizePinChangeUseCase
 import com.example.internet_freiheit.domain.usecase.CompletePinResetUseCase
@@ -52,38 +53,63 @@ data class PinSetupUiState(
     val recoveryCodeAcknowledged: Boolean = false,
     val isCompleted: Boolean = false,
     val isAborted: Boolean = false,
-)
+) {
+    val isResetExpired: Boolean
+        get() = mode == PinSetupMode.RESET && error == PinSetupError.AuthorizationExpired
+
+    val acceptsInput: Boolean
+        get() = !isBusy && step != PinSetupStep.RECOVERY_CODE && !isResetExpired
+}
 
 @HiltViewModel
 class PinSetupViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val setupParentPin: SetupParentPinUseCase,
     private val authorizePinChange: AuthorizePinChangeUseCase,
     private val completePinReset: CompletePinResetUseCase,
+    private val session: ParentSessionRepository,
 ) : ViewModel() {
 
     private val mode: PinSetupMode = savedStateHandle.toRoute<AppRoute.PinSetup>().setupMode
 
-    private val _uiState = MutableStateFlow(
-        PinSetupUiState(
-            mode = mode,
-            step = if (mode == PinSetupMode.CHANGE) PinSetupStep.CURRENT else PinSetupStep.ENTER,
-        ),
-    )
-    val uiState: StateFlow<PinSetupUiState> = _uiState.asStateFlow()
+    private val _uiState: MutableStateFlow<PinSetupUiState>
+    val uiState: StateFlow<PinSetupUiState>
 
     private var firstPin: String = ""
     private var input: String = ""
 
+    init {
+        val restoredCode = savedStateHandle.get<String>(KEY_RECOVERY_CODE)
+        val restoredStep = savedStateHandle.get<String>(KEY_STEP)
+            ?.let { runCatching { PinSetupStep.valueOf(it) }.getOrNull() }
+        val showingRestoredCode = restoredStep == PinSetupStep.RECOVERY_CODE && restoredCode != null
+        val initialStep = when {
+            showingRestoredCode -> PinSetupStep.RECOVERY_CODE
+            mode == PinSetupMode.CHANGE -> PinSetupStep.CURRENT
+            else -> PinSetupStep.ENTER
+        }
+        if (showingRestoredCode) {
+            session.allowLeavingApp(RECOVERY_LEAVE_GRACE_MILLIS)
+        }
+        _uiState = MutableStateFlow(
+            PinSetupUiState(
+                mode = mode,
+                step = initialStep,
+                recoveryCode = if (showingRestoredCode) restoredCode else null,
+            ),
+        )
+        uiState = _uiState.asStateFlow()
+    }
+
     fun onDigit(digit: Char) {
-        if (!_uiState.value.acceptsInput() || input.length >= PinPolicy.PIN_LENGTH) return
+        if (!_uiState.value.acceptsInput || input.length >= PinPolicy.PIN_LENGTH) return
         input += digit
         _uiState.update { it.copy(enteredDigits = input.length, error = null) }
         if (input.length == PinPolicy.PIN_LENGTH) onPinCompleted()
     }
 
     fun onBackspace() {
-        if (!_uiState.value.acceptsInput() || input.isEmpty()) return
+        if (!_uiState.value.acceptsInput || input.isEmpty()) return
         input = input.dropLast(1)
         _uiState.update { it.copy(enteredDigits = input.length) }
     }
@@ -92,8 +118,19 @@ class PinSetupViewModel @Inject constructor(
         _uiState.update { it.copy(recoveryCodeAcknowledged = acknowledged) }
     }
 
+    /** Refreshes the leave-app grace window while the parent switches apps to save the recovery code. */
+    fun onAllowLeavingForRecoveryCode() {
+        if (_uiState.value.step == PinSetupStep.RECOVERY_CODE && !_uiState.value.isCompleted) {
+            session.allowLeavingApp(RECOVERY_LEAVE_GRACE_MILLIS)
+        }
+    }
+
     fun onFinish() {
         if (_uiState.value.recoveryCodeAcknowledged) {
+            savedStateHandle.remove<String>(KEY_STEP)
+            savedStateHandle.remove<String>(KEY_RECOVERY_CODE)
+            // End the recovery-code leave grace window once the code has been confirmed.
+            session.allowLeavingApp(-1L)
             _uiState.update { it.copy(isCompleted = true, recoveryCode = null) }
         }
     }
@@ -105,8 +142,6 @@ class PinSetupViewModel @Inject constructor(
             _uiState.update { it.copy(isAborted = true) }
         }
     }
-
-    private fun PinSetupUiState.acceptsInput(): Boolean = !isBusy && step != PinSetupStep.RECOVERY_CODE
 
     private fun onPinCompleted() {
         when (_uiState.value.step) {
@@ -152,6 +187,9 @@ class PinSetupViewModel @Inject constructor(
                 val recoveryCode = if (mode == PinSetupMode.INITIAL) setupParentPin(pin) else completePinReset(pin)
                 firstPin = ""
                 input = ""
+                savedStateHandle[KEY_STEP] = PinSetupStep.RECOVERY_CODE.name
+                savedStateHandle[KEY_RECOVERY_CODE] = recoveryCode.formatted
+                session.allowLeavingApp(RECOVERY_LEAVE_GRACE_MILLIS)
                 _uiState.update {
                     it.copy(
                         step = PinSetupStep.RECOVERY_CODE,
@@ -195,5 +233,11 @@ class PinSetupViewModel @Inject constructor(
                 errorEventId = it.errorEventId + 1,
             )
         }
+    }
+
+    private companion object {
+        const val KEY_STEP = "pin_setup_step"
+        const val KEY_RECOVERY_CODE = "pin_setup_recovery_code"
+        const val RECOVERY_LEAVE_GRACE_MILLIS = 5 * 60_000L
     }
 }

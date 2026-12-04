@@ -21,10 +21,22 @@ object ClockDriftPolicy {
      */
     fun check(reference: Reference?, wallMillis: Long, elapsedRealtime: Long, bootCount: Int, trusted: Boolean): Result {
         val current = Reference(wallMillis - elapsedRealtime, bootCount, elapsedRealtime)
-        val sameBoot = reference != null && reference.bootCount == bootCount && elapsedRealtime >= reference.elapsedRealtime
+        val sameBoot = reference != null &&
+            bootCount >= 0 &&
+            reference.bootCount >= 0 &&
+            reference.bootCount == bootCount &&
+            elapsedRealtime >= reference.elapsedRealtime
         if (!sameBoot || trusted) return Result(current, manualChange = false)
-        val drift = current.offsetMillis - reference!!.offsetMillis
+        val drift = current.offsetMillis - reference.offsetMillis
         // After a detection the new time becomes the reference: the lock itself now guards it.
         return if (abs(drift) > LOCK_THRESHOLD_MILLIS) Result(current, manualChange = true) else Result(reference, manualChange = false)
+    }
+
+    /** True if [wallOffsetMillis] is in the same valid boot and close enough to [reference] to trust recovery. */
+    fun isWithinThreshold(reference: Reference?, wallOffsetMillis: Long, bootCount: Int): Boolean {
+        if (reference == null || bootCount < 0 || reference.bootCount < 0 || reference.bootCount != bootCount) {
+            return false
+        }
+        return abs(wallOffsetMillis - reference.offsetMillis) <= LOCK_THRESHOLD_MILLIS
     }
 }

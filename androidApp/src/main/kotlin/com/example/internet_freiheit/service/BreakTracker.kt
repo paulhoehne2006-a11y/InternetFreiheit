@@ -47,8 +47,9 @@ class BreakTracker @Inject constructor(
             screenState.interactive.collect { interactive ->
                 val now = clock.elapsedRealtime()
                 if (interactive) {
-                    val offAt = screenOffAt
-                    if (sessionStart == null || (offAt != null && now - offAt >= BreakPolicy.RESET_OFF_MILLIS)) sessionStart = now
+                    if (BreakPolicy.shouldResetSession(sessionStart, screenOffAt, now)) {
+                        sessionStart = now
+                    }
                     screenOffAt = null
                 } else {
                     screenOffAt = now

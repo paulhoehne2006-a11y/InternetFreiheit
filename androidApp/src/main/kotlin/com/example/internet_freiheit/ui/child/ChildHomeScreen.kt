@@ -2,14 +2,17 @@ package com.example.internet_freiheit.ui.child
 
 import com.example.internet_freiheit.ui.common.UiMessageEffect
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.remember
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -372,6 +375,7 @@ private fun TasksCard(
 }
 
 /** Task streak and the reward account with redeem buttons. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RewardsCard(streak: TaskStreak, balanceMinutes: Int, isRedeeming: Boolean, onRedeem: (Int) -> Unit) {
     val colors = InternetFreiheitThemeExtras.statusColors
@@ -409,7 +413,12 @@ private fun RewardsCard(streak: TaskStreak, balanceMinutes: Int, isRedeeming: Bo
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
+        // Wraps onto further lines with large fonts or on narrow screens instead of squeezing the buttons.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             RewardPolicy.REDEEM_OPTIONS_MINUTES.forEach { minutes ->
                 FilledTonalButton(onClick = { onRedeem(minutes) }, enabled = balanceMinutes >= minutes && !isRedeeming) {
                     Text(stringResource(R.string.child_reward_redeem, minutes))
@@ -474,7 +483,9 @@ private fun SectionTitle(text: String) {
         text = text,
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+        modifier = Modifier
+            .padding(top = 8.dp, start = 4.dp)
+            .semantics { heading() },
     )
 }
 
@@ -533,6 +544,7 @@ private fun blockedText(app: AppTodayStatus): String = when (val reason = (app.d
     )
     BlockReason.NotAllowedToday -> stringResource(R.string.child_reason_not_today)
     is BlockReason.DailyLimitReached -> stringResource(R.string.child_reason_limit)
+    is BlockReason.CategoryLimitReached -> stringResource(R.string.child_reason_category_limit)
     is BlockReason.LearningMode -> stringResource(R.string.child_reason_learning)
     is BlockReason.Bedtime -> stringResource(R.string.child_reason_bedtime)
     is BlockReason.Punishment -> stringResource(R.string.child_reason_punishment)

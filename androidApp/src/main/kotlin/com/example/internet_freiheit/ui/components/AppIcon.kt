@@ -23,15 +23,19 @@ import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private object AppIconCache {
+object AppIconCache {
     private val cache = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
     }
 
-    fun get(key: String): ImageBitmap? = cache.get(key)
+    internal fun get(key: String): ImageBitmap? = cache.get(key)
 
-    fun put(key: String, bitmap: ImageBitmap) {
+    internal fun put(key: String, bitmap: ImageBitmap) {
         cache.put(key, bitmap)
+    }
+
+    fun clear() {
+        cache.evictAll()
     }
 }
 

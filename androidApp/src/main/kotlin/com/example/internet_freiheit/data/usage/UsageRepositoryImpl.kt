@@ -29,6 +29,8 @@ class UsageRepositoryImpl @Inject constructor(
     private var cachedTotals: Map<String, Long> = emptyMap()
     private var cachedAtElapsed: Long = Long.MIN_VALUE
     private var cachedDayStart: Long = Long.MIN_VALUE
+    @Volatile
+    private var lookbackCache: LookbackResult? = null
     private val foregroundMutex = Mutex()
     private val foregroundTracker = ForegroundTracker()
 
@@ -71,9 +73,10 @@ class UsageRepositoryImpl @Inject constructor(
                 val event = UsageEvents.Event()
                 while (events.hasNextEvent()) {
                     events.getNextEvent(event)
+                    val pkg = event.packageName ?: continue
                     when (event.eventType) {
-                        UsageEvents.Event.ACTIVITY_RESUMED -> foregroundTracker.onResumed(event.packageName, event.className)
-                        UsageEvents.Event.ACTIVITY_PAUSED -> foregroundTracker.onPaused(event.packageName, event.className)
+                        UsageEvents.Event.ACTIVITY_RESUMED -> foregroundTracker.onResumed(pkg, event.className)
+                        UsageEvents.Event.ACTIVITY_PAUSED -> foregroundTracker.onPaused(pkg, event.className)
                     }
                 }
                 foregroundTracker.completed(end)
@@ -82,37 +85,106 @@ class UsageRepositoryImpl @Inject constructor(
         }
     }
 
+    /**
+     * Foreground time per package in [start, end]. Sessions are built per activity from resume/pause
+     * events; they end at the pause, at device shutdown and when the screen turns off or the
+     * keyguard appears (some devices never report a pause then, which would count phantom time).
+     * Intervals of one package are merged, so two activities visible at once (split screen) count once.
+     */
     private fun foregroundTotals(start: Long, end: Long): Map<String, Long> {
         val events = usageStatsManager.queryEvents(start, end) ?: return emptyMap()
         val event = UsageEvents.Event()
         val resumedAt = HashMap<String, Long>()
+        openAtStart(start).forEach { resumedAt[it] = start }
         val seenKeys = HashSet<String>()
-        val totals = HashMap<String, Long>()
+        val intervals = HashMap<String, MutableList<LongArray>>()
 
-        fun add(packageName: String, millis: Long) {
-            if (millis > 0L) totals[packageName] = (totals[packageName] ?: 0L) + millis
+        fun add(packageName: String, from: Long, to: Long) {
+            val clippedFrom = maxOf(from, start)
+            val clippedTo = minOf(to, end)
+            if (clippedTo > clippedFrom) intervals.getOrPut(packageName) { ArrayList() } += longArrayOf(clippedFrom, clippedTo)
+        }
+
+        fun closeAll(at: Long) {
+            resumedAt.forEach { (openKey, since) -> add(openKey.substringBefore('/'), since, at) }
+            resumedAt.clear()
         }
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            val pkg = event.packageName ?: continue
-            val key = "$pkg/${event.className}"
             when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> resumedAt[key] = event.timeStamp
-                UsageEvents.Event.ACTIVITY_PAUSED -> {
-                    val since = resumedAt.remove(key) ?: if (key !in seenKeys) start else null
-                    if (since != null) add(pkg, event.timeStamp - since)
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    val pkg = event.packageName ?: continue
+                    val key = "$pkg/${event.className}"
+                    resumedAt[key] = event.timeStamp
+                    seenKeys += key
                 }
-                UsageEvents.Event.DEVICE_SHUTDOWN -> {
-                    resumedAt.forEach { (openKey, since) -> add(openKey.substringBefore('/'), event.timeStamp - since) }
-                    resumedAt.clear()
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    val pkg = event.packageName ?: continue
+                    val key = "$pkg/${event.className}"
+                    // A pause without a resume in range: the app was already open at the start of the range.
+                    val since = resumedAt.remove(key) ?: if (key !in seenKeys) start else null
+                    if (since != null) add(pkg, since, event.timeStamp)
+                    seenKeys += key
+                }
+                UsageEvents.Event.DEVICE_SHUTDOWN,
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                UsageEvents.Event.KEYGUARD_SHOWN,
+                -> closeAll(event.timeStamp)
+            }
+        }
+        closeAll(end)
+        return intervals.mapValues { (_, list) -> mergedLength(list) }.filterValues { it > 0L }
+    }
+
+    /** Total length of [intervals] (from, to) with overlaps counted once. */
+    private fun mergedLength(intervals: MutableList<LongArray>): Long {
+        intervals.sortBy { it[0] }
+        var total = 0L
+        var curFrom = intervals[0][0]
+        var curTo = intervals[0][1]
+        for (i in 1 until intervals.size) {
+            val (from, to) = intervals[i]
+            if (from <= curTo) {
+                curTo = maxOf(curTo, to)
+            } else {
+                total += curTo - curFrom
+                curFrom = from
+                curTo = to
+            }
+        }
+        return total + (curTo - curFrom)
+    }
+
+    /**
+     * Activity keys that were in front at [start]: replays the events of a short lookback before it.
+     * Without this, an app opened before midnight and still running would not count after it.
+     * Cached per [start], as the result of a past instant never changes.
+     */
+    private fun openAtStart(start: Long): Set<String> {
+        lookbackCache?.let { if (it.start == start) return it.open }
+        val open = HashSet<String>()
+        val events = usageStatsManager.queryEvents(start - START_LOOKBACK_MILLIS, start)
+        if (events != null) {
+            val event = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> event.packageName?.let { open += "$it/${event.className}" }
+                    UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED ->
+                        event.packageName?.let { open -= "$it/${event.className}" }
+                    UsageEvents.Event.DEVICE_SHUTDOWN,
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                    UsageEvents.Event.KEYGUARD_SHOWN,
+                    -> open.clear()
                 }
             }
-            seenKeys += key
         }
-        resumedAt.forEach { (openKey, since) -> add(openKey.substringBefore('/'), end - since) }
-        return totals
+        lookbackCache = LookbackResult(start, open)
+        return open
     }
+
+    private class LookbackResult(val start: Long, val open: Set<String>)
 
     private fun startOfDay(wallMillis: Long): Long {
         val zone = ZoneId.systemDefault()
@@ -120,6 +192,9 @@ class UsageRepositoryImpl @Inject constructor(
     }
 
     private companion object {
-        const val CACHE_TTL_MILLIS = 15_000L
+        const val CACHE_TTL_MILLIS = 2_000L
+
+        /** How far before the start of a range to look for apps that were already open. */
+        const val START_LOOKBACK_MILLIS = 6 * 60 * 60_000L
     }
 }

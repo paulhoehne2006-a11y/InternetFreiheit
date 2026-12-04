@@ -18,6 +18,8 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var session: ParentSessionRepository
 
+    private var isShowingRecoveryCode = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -29,14 +31,17 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             InternetFreiheitTheme {
-                InternetFreiheitNavHost()
+                InternetFreiheitNavHost(
+                    onRecoveryCodeVisibleChanged = { isShowingRecoveryCode = it },
+                )
             }
         }
     }
 
     override fun onStop() {
         super.onStop()
-        // Leaving the app closes the parent area, unless the parent opened a system screen from it.
-        if (!isChangingConfigurations) session.onAppLeft()
+        // Leaving the app closes the parent area, unless the parent opened a system screen from it
+        // or briefly switched apps to save the one-time recovery code.
+        if (!isChangingConfigurations && !isShowingRecoveryCode) session.onAppLeft()
     }
 }

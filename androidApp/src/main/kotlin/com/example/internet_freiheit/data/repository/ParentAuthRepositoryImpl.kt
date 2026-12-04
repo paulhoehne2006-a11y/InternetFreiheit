@@ -199,6 +199,9 @@ class ParentAuthRepositoryImpl @Inject constructor(
                 val accepted = accept(state)
                 if (accepted != null) {
                     outcome = PinVerificationResult.Success
+                    // Recovery code only authorizes a PIN reset; parentLockout remains active until
+                    // storeNewCredentials() writes the new PIN in completePinReset().
+                    if (kind == SecretKind.RECOVERY_CODE) return@updateData accepted
                     // The parents logged in: a release PIN the child disabled by guessing works again.
                     val cleared = if (kind == SecretKind.PIN) accepted.copy(releaseLockout = StoredLockout()) else accepted
                     return@updateData kind.withLockout(cleared, StoredLockout())

@@ -18,8 +18,10 @@ import com.example.internet_freiheit.domain.usecase.EvaluateAppAccessUseCase
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -48,10 +50,15 @@ class GuardAccessibilityService : AccessibilityService() {
     @Inject
     lateinit var housekeeping: GuardHousekeeping
 
+    @Inject
+    lateinit var screenState: ScreenStateMonitor
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val activityClassCache = HashMap<String, Boolean>()
     private lateinit var settingsGuardDetector: SettingsGuardDetector
 
+    private var screenStateJob: Job? = null
+    private var trailingSettingsCheckJob: Job? = null
     private var contentEventsEnabled = false
     private var lastFocusedWindowId = NO_WINDOW
     private var lastMultiWindowPackages: Set<String> = emptySet()
@@ -70,6 +77,15 @@ class GuardAccessibilityService : AccessibilityService() {
             ),
         )
         blockOverlay.attachAccessibilityService(this)
+        screenStateJob?.cancel()
+        screenStateJob = scope.launch {
+            screenState.interactive.collect { interactive ->
+                if (!interactive) {
+                    trailingSettingsCheckJob?.cancel()
+                    session.revokeSettingsAccess()
+                }
+            }
+        }
         GuardForegroundService.start(this)
         scope.launch { housekeeping.runFullMaintenance() }
     }
@@ -108,7 +124,10 @@ class GuardAccessibilityService : AccessibilityService() {
         // Only real activities count as "app opened"; dialogs, toasts and our own overlay window do not.
         val className = event.className?.toString()
         if (className != null && isActivity(packageName, className)) {
-            if (!guarded) setContentEventsEnabled(false)
+            if (!guarded) {
+                setContentEventsEnabled(false)
+                revokeSettingsAccessIfOutside(packageName)
+            }
             blockOverlay.onActivityForeground(packageName)
         } else {
             // Apps resumed from recents often report view classes instead of their activity, and
@@ -130,12 +149,23 @@ class GuardAccessibilityService : AccessibilityService() {
         if (focused.id == lastFocusedWindowId) return
         val packageName = focused.root?.packageName?.toString() ?: return
         lastFocusedWindowId = focused.id
-        if (packageName !in SettingsGuardDetector.GUARDED_PACKAGES) setContentEventsEnabled(false)
+        if (packageName !in SettingsGuardDetector.GUARDED_PACKAGES) {
+            setContentEventsEnabled(false)
+            revokeSettingsAccessIfOutside(packageName)
+        }
         blockOverlay.onActivityForeground(packageName)
+    }
+
+    private fun revokeSettingsAccessIfOutside(packageName: String) {
+        if (packageName in SettingsGuardDetector.GUARDED_PACKAGES) return
+        // Keep a freshly granted settings visit alive while the unlocked parent area transitions into Settings.
+        if (packageName == this.packageName && session.isUnlocked.value) return
+        session.revokeSettingsAccess()
     }
 
     /** Subscribes content changes only while a guarded screen is in front; they fire constantly elsewhere. */
     private fun setContentEventsEnabled(enabled: Boolean) {
+        if (!enabled) trailingSettingsCheckJob?.cancel()
         if (contentEventsEnabled == enabled) return
         val info = serviceInfo ?: return
         info.eventTypes = if (enabled) BASE_EVENT_TYPES or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED else BASE_EVENT_TYPES
@@ -144,24 +174,48 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     private fun checkSettings(event: AccessibilityEvent, packageName: String, throttled: Boolean) {
+        if (session.hasSettingsAccess()) {
+            trailingSettingsCheckJob?.cancel()
+            return
+        }
+        val className = event.className?.toString().orEmpty()
+        val eventTexts = event.text.map { it.toString() }
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = now - lastSettingsCheckAt
+        if (throttled && elapsed < SETTINGS_CHECK_THROTTLE_MILLIS) {
+            val remaining = SETTINGS_CHECK_THROTTLE_MILLIS - elapsed
+            trailingSettingsCheckJob?.cancel()
+            trailingSettingsCheckJob = scope.launch {
+                delay(remaining)
+                if (!contentEventsEnabled || session.hasSettingsAccess()) return@launch
+                if (rootInActiveWindow?.packageName?.toString() != packageName) return@launch
+                evaluateSettingsScreen(packageName, className, eventTexts)
+            }
+            return
+        }
+        trailingSettingsCheckJob?.cancel()
+        evaluateSettingsScreen(packageName, className, eventTexts)
+    }
+
+    private fun evaluateSettingsScreen(packageName: String, className: String, eventTexts: List<String>) {
         if (session.hasSettingsAccess()) return
         val now = SystemClock.elapsedRealtime()
-        if (throttled && now - lastSettingsCheckAt < SETTINGS_CHECK_THROTTLE_MILLIS) return
         lastSettingsCheckAt = now
 
         val root = rootInActiveWindow?.takeIf { it.packageName?.toString() == packageName }
         val windowTitle = windows.firstOrNull { it.isActive }?.title
-        if (!settingsGuardDetector.isSensitive(packageName, event, root, windowTitle)) return
+        if (!settingsGuardDetector.isSensitive(packageName, className, eventTexts, root, windowTitle)) return
 
         blockOverlay.showSettingsGuard(packageName)
         if (now - lastSettingsLogAt > LOG_DEBOUNCE_MILLIS) {
             lastSettingsLogAt = now
-            val detail = windowTitle?.toString() ?: event.className?.toString()
+            val detail = windowTitle?.toString() ?: className.ifEmpty { null }
             scope.launch { tamperLog.log(TamperEventType.SETTINGS_ACCESS_BLOCKED, detail) }
         }
     }
 
     private fun checkMultiWindow() {
+        if (!screenState.interactive.value) return
         val allWindows = windows
         val splitScreen = allWindows.any { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }
         // App windows next to the focused one: split screen, picture-in-picture and freeform/pop-up
@@ -173,12 +227,22 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         if (candidates.isEmpty()) {
             lastMultiWindowPackages = emptySet()
+            blockOverlay.clearBlockedMultiWindow()
             return
         }
         val packages = candidates.mapNotNull { window -> window.root?.packageName?.toString()?.let { it to window } }.toMap()
+        if (packages.isEmpty()) {
+            lastMultiWindowPackages = emptySet()
+            blockOverlay.clearBlockedMultiWindow()
+            return
+        }
+        blockOverlay.retainBlockedMultiWindow(packages.keys)
         val now = SystemClock.elapsedRealtime()
-        // Same windows as last time: re-check only now and then, as their decisions may change meanwhile.
-        if (packages.keys == lastMultiWindowPackages && now - lastMultiWindowCheckAt < MULTI_WINDOW_RECHECK_MILLIS) return
+        val blockedUncovered = !blockOverlay.isShowing && blockOverlay.hasBlockedMultiWindow(packages.keys)
+        // Same windows as last time: re-check only now and then, unless a blocked window is uncovered.
+        if (packages.keys == lastMultiWindowPackages && now - lastMultiWindowCheckAt < MULTI_WINDOW_RECHECK_MILLIS && !blockedUncovered) {
+            return
+        }
         lastMultiWindowPackages = packages.keys
         lastMultiWindowCheckAt = now
         packages.forEach { (packageName, window) ->
@@ -186,12 +250,15 @@ class GuardAccessibilityService : AccessibilityService() {
             val pictureInPicture = window.isInPictureInPictureMode
             scope.launch {
                 val result = evaluateAppAccess(packageName)
-                if (result.decision !is AccessDecision.Blocked) return@launch
+                if (result.decision !is AccessDecision.Blocked) {
+                    blockOverlay.clearBlockedMultiWindow(packageName)
+                    return@launch
+                }
                 if (pictureInPicture) dismissPictureInPicture(window)
                 blockOverlay.showBlockedApp(result)
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastMultiWindowLogAt > LOG_DEBOUNCE_MILLIS) {
-                    lastMultiWindowLogAt = now
+                val loggedAt = SystemClock.elapsedRealtime()
+                if (loggedAt - lastMultiWindowLogAt > LOG_DEBOUNCE_MILLIS) {
+                    lastMultiWindowLogAt = loggedAt
                     tamperLog.log(TamperEventType.MULTI_WINDOW_BLOCKED, packageName)
                 }
             }

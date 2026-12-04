@@ -63,4 +63,22 @@ object BreakPolicy {
             BreakState(breakRemainingMillis = 0L, untilBreakMillis = USE_MILLIS - phase)
         }
     }
+
+    /**
+     * Whether turning the screen back on at [nowElapsed] after it was off since [screenOffElapsed]
+     * starts a new session. If a forced break was already running at [screenOffElapsed], the screen
+     * must stay off at least until that break ends (never shorter than [RESET_OFF_MILLIS]), so a
+     * 5-minute screen-off cannot cut short a 10-minute forced break.
+     */
+    fun shouldResetSession(sessionStartElapsed: Long?, screenOffElapsed: Long?, nowElapsed: Long): Boolean {
+        if (sessionStartElapsed == null) return true
+        if (screenOffElapsed == null) return false
+        val stateAtOff = state(sessionStartElapsed, screenOffElapsed)
+        val requiredOffMillis = if (stateAtOff.isOnBreak) {
+            maxOf(RESET_OFF_MILLIS, stateAtOff.breakRemainingMillis)
+        } else {
+            RESET_OFF_MILLIS
+        }
+        return nowElapsed >= screenOffElapsed + requiredOffMillis
+    }
 }

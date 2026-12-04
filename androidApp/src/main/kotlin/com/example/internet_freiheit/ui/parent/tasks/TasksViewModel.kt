@@ -11,6 +11,7 @@ import com.example.internet_freiheit.domain.model.TaskKind
 import com.example.internet_freiheit.domain.model.TaskSchedule
 import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.domain.repository.EnforcementController
+import com.example.internet_freiheit.domain.repository.TaskRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.usecase.DeleteTaskUseCase
 import com.example.internet_freiheit.domain.usecase.ObserveTaskListUseCase
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.DayOfWeek
 import java.time.LocalDate
 import javax.inject.Inject
@@ -68,12 +71,15 @@ data class TaskDraft(
 @HiltViewModel
 class TasksViewModel @Inject constructor(
     observeTaskList: ObserveTaskListUseCase,
+    private val taskRepository: TaskRepository,
     private val saveTask: SaveTaskUseCase,
     private val deleteTask: DeleteTaskUseCase,
     private val setTaskDoneToday: SetTaskDoneTodayUseCase,
     private val enforcement: EnforcementController,
     private val clock: ClockSource,
 ) : ViewModel() {
+
+    private val writeMutex = Mutex()
 
     val uiState: StateFlow<TasksUiState> = observeTaskList()
         .map { TasksUiState(isLoading = false, today = it.today, items = it.items) }
@@ -110,20 +116,25 @@ class TasksViewModel @Inject constructor(
         }
     }
 
-    private fun undoDone(taskId: Long) = changeAndEnforce { setTaskDoneToday(taskId, false) }
+    private fun undoDone(taskId: Long) = changeAndEnforce {
+        if (taskRepository.getTasks().none { it.id == taskId }) return@changeAndEnforce
+        setTaskDoneToday(taskId, false)
+    }
 
     /** Task changes can lock or unlock apps right away. */
     private fun changeAndEnforce(change: suspend () -> Unit) {
         viewModelScope.launch {
-            try {
-                change()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Changing tasks failed", e)
-                messages.show(R.string.action_failed_message)
+            writeMutex.withLock {
+                try {
+                    change()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Changing tasks failed", e)
+                    messages.show(R.string.action_failed_message)
+                }
+                enforcement.refresh()
             }
-            enforcement.refresh()
         }
     }
 

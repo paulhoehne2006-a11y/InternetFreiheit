@@ -19,6 +19,8 @@ import com.example.internet_freiheit.domain.repository.UsageRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.time.evaluationTime
 import kotlinx.coroutines.flow.first
+import java.time.Duration
+import java.time.ZoneId
 import javax.inject.Inject
 
 data class AppAccessResult(
@@ -39,6 +41,8 @@ class EvaluateAppAccessUseCase @Inject constructor(
     private val breaks: BreakRepository,
     private val clock: ClockSource,
     private val clockIntegrity: ClockIntegrityRepository,
+    private val settings: ProtectionSettingsRepository,
+    private val getEffectiveRules: GetEffectiveRulesUseCase,
 ) {
     suspend operator fun invoke(packageName: String): AppAccessResult {
         val (app, context) = buildContext(packageName)
@@ -57,12 +61,34 @@ class EvaluateAppAccessUseCase @Inject constructor(
     suspend fun preview(packageName: String, aheadMillis: Long): AccessDecision {
         val (_, now) = buildContext(packageName)
         val time = now.time
+        // Calendar maths on a zoned time keeps DST changes right.
+        val nowZoned = time.dateTime.atZone(ZoneId.systemDefault())
+        val laterZoned = nowZoned.plus(Duration.ofMillis(aheadMillis))
+        val laterDateTime = laterZoned.toLocalDateTime()
+        val crossesMidnight = laterDateTime.toLocalDate() != nowZoned.toLocalDate()
+        val afterMidnightMillis = if (crossesMidnight) {
+            // A new day starts counting from zero: only the time after midnight counts.
+            Duration.between(laterZoned.toLocalDate().atStartOfDay(laterZoned.zone), laterZoned)
+                .toMillis()
+                .coerceIn(0L, aheadMillis)
+        } else {
+            0L
+        }
+        val usedLater = if (crossesMidnight) afterMidnightMillis else now.usedTodayMillis + aheadMillis
+        val categoryUsedLater = if (now.categoryDailyLimitMinutes != null) {
+            if (crossesMidnight) afterMidnightMillis else now.categoryUsedTodayMillis + aheadMillis
+        } else {
+            0L
+        }
         val later = now.copy(
-            time = time.copy(elapsedRealtime = time.elapsedRealtime + aheadMillis, dateTime = time.dateTime.plusNanos(aheadMillis * NANOS_PER_MILLI)),
-            usedTodayMillis = now.usedTodayMillis + aheadMillis,
+            time = time.copy(elapsedRealtime = time.elapsedRealtime + aheadMillis, dateTime = laterDateTime),
+            usedTodayMillis = usedLater,
+            categoryUsedTodayMillis = categoryUsedLater,
             allowanceRemainingMillis = (now.allowanceRemainingMillis - aheadMillis).coerceAtLeast(0L),
             deviceAllowanceRemainingMillis = (now.deviceAllowanceRemainingMillis - aheadMillis).coerceAtLeast(0L),
             breakState = breaks.stateIn(aheadMillis),
+            // Required tasks and bonus minutes depend on the target day and minute (windows, new day).
+            tasks = getTaskEffect.at(laterDateTime),
         )
         return AccessPolicyEngine.evaluate(later)
     }
@@ -70,7 +96,23 @@ class EvaluateAppAccessUseCase @Inject constructor(
     private suspend fun buildContext(packageName: String): Pair<InstalledApp?, AccessContext> {
         val app = installedApps.getApp(packageName)
         val rule = rules.getRule(packageName) ?: DefaultRules.forApp(packageName, app, clock.currentTimeMillis())
-        val usedToday = if (rule.hasDailyLimit) usage.usageTodayMillis()[packageName] ?: 0L else 0L
+        val currentSettings = settings.settings.first()
+        val categoryLimit = currentSettings.categoryDailyLimitsMinutes[rule.category]
+        val usageMap = if (rule.hasDailyLimit || categoryLimit != null) usage.usageTodayMillis() else emptyMap()
+        val usedToday = if (rule.hasDailyLimit) usageMap[packageName] ?: 0L else 0L
+        val categoryUsedToday = if (categoryLimit != null) {
+            val essentialPackages = installedApps.getLaunchableApps()
+                .filter { it.isEssential }
+                .mapTo(mutableSetOf()) { it.packageName }
+            val effectiveRules = getEffectiveRules()
+            usageMap.entries.sumOf { (pkg, millis) ->
+                val effectiveCategory = effectiveRules[pkg]?.category
+                    ?: if (pkg == packageName && app?.isEssential != true) rule.category else null
+                if (pkg !in essentialPackages && effectiveCategory == rule.category) millis else 0L
+            }
+        } else {
+            0L
+        }
         return app to AccessContext(
             rule = rule,
             isEssential = app?.isEssential == true,
@@ -82,11 +124,10 @@ class EvaluateAppAccessUseCase @Inject constructor(
             deviceAllowanceRemainingMillis = session.deviceAllowanceRemainingMillis(),
             breakState = breaks.currentState(),
             clockChanged = clockIntegrity.clockChanged.value,
+            holidayMode = currentSettings.holidayMode,
+            categoryDailyLimitMinutes = categoryLimit,
+            categoryUsedTodayMillis = categoryUsedToday,
         )
-    }
-
-    private companion object {
-        const val NANOS_PER_MILLI = 1_000_000L
     }
 }
 
@@ -109,12 +150,17 @@ class GetEffectiveRulesUseCase @Inject constructor(
 class ComputeInternetPolicyUseCase @Inject constructor(
     private val getEffectiveRules: GetEffectiveRulesUseCase,
     private val settings: ProtectionSettingsRepository,
+    private val installedApps: InstalledAppRepository,
 ) {
     /** Internet locks are explicit locks of the parent, so a special allowance does not lift them. */
     suspend operator fun invoke(): InternetPolicy {
+        val essentialPackages = installedApps.getLaunchableApps()
+            .filter { it.isEssential }
+            .mapTo(mutableSetOf()) { it.packageName }
         return InternetPolicyEngine.compute(
             blockAllInternet = settings.settings.first().blockAllInternet,
             rules = getEffectiveRules().values,
+            essentialPackages = essentialPackages,
         )
     }
 }

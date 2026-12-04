@@ -28,6 +28,9 @@ enum class TamperEventType {
 
     /** A PIN was disabled after too many wrong attempts in a row. */
     PIN_DISABLED,
+
+    /** One or more boots happened without the guard running (e.g. safe mode). */
+    UNGUARDED_BOOT_DETECTED,
 }
 
 data class TamperLogEntry(

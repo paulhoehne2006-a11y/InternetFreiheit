@@ -52,7 +52,7 @@ class LockWarningNotifier @Inject constructor(
 
     private fun reasonText(reason: BlockReason): String = context.getString(
         when (reason) {
-            is BlockReason.DailyLimitReached -> R.string.lock_warning_reason_limit
+            is BlockReason.DailyLimitReached, is BlockReason.CategoryLimitReached -> R.string.lock_warning_reason_limit
             is BlockReason.OutsideTimeWindow, BlockReason.NotAllowedToday -> R.string.lock_warning_reason_window
             is BlockReason.Bedtime -> R.string.lock_warning_reason_bedtime
             is BlockReason.ScreenBreak -> R.string.lock_warning_reason_break

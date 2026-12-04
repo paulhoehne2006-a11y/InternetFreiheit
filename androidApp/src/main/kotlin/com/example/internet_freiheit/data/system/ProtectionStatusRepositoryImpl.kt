@@ -13,6 +13,8 @@ import com.example.internet_freiheit.domain.repository.UsageRepository
 import com.example.internet_freiheit.service.GuardAccessibilityService
 import com.example.internet_freiheit.receiver.ParentDeviceAdminReceiver
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,6 +24,10 @@ class ProtectionStatusRepositoryImpl @Inject constructor(
     private val usageRepository: UsageRepository,
     private val guardState: GuardStateStore,
 ) : ProtectionStatusRepository {
+
+    override suspend fun fetchStatus(): ProtectionStatus = withContext(Dispatchers.IO) {
+        currentStatus()
+    }
 
     override fun currentStatus(): ProtectionStatus {
         val vpnPermissionGranted = VpnService.prepare(context) == null

@@ -27,4 +27,10 @@ interface RewardRepository {
     suspend fun redeemedOn(date: LocalDate): Int
 
     fun observeRedeemedOn(date: LocalDate): Flow<Int>
+
+    /**
+     * Folds all entries of days before [cutoffEpochDay] (see [LocalDate.toEpochDay]) into a single
+     * carry-over entry; the balance does not change.
+     */
+    suspend fun compactBefore(cutoffEpochDay: Long)
 }

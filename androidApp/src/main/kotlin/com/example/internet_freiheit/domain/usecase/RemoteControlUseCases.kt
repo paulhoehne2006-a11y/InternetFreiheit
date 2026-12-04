@@ -6,6 +6,7 @@ import com.example.internet_freiheit.domain.model.RemoteCommand
 import com.example.internet_freiheit.domain.model.RemoteConfig
 import com.example.internet_freiheit.domain.model.RemoteParseResult
 import com.example.internet_freiheit.domain.model.TamperEventType
+import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
 import com.example.internet_freiheit.domain.repository.EnforcementController
 import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.repository.RemoteControlRepository
@@ -45,11 +46,18 @@ class HandleRemoteMessageUseCase @Inject constructor(
     private val tamperLog: TamperLogRepository,
     private val enforcement: EnforcementController,
     private val clock: ClockSource,
+    private val clockIntegrity: ClockIntegrityRepository,
+    private val rejections: RejectionThrottle,
 ) {
-    suspend operator fun invoke(payload: String): RemoteCommand? {
-        val result = repository.verify(payload, clock.currentTimeMillis() / MILLIS_PER_SECOND)
+    suspend operator fun invoke(payload: String, serverTimeEpochSeconds: Long? = null): RemoteCommand? {
+        val nowEpochSeconds = if (clockIntegrity.clockChanged.value && serverTimeEpochSeconds != null && serverTimeEpochSeconds > 0L) {
+            serverTimeEpochSeconds
+        } else {
+            clock.currentTimeMillis() / MILLIS_PER_SECOND
+        }
+        val result = repository.verify(payload, nowEpochSeconds)
         if (result is RemoteParseResult.Rejected) {
-            val earlier = rejections.onRejected(clock.elapsedRealtime()) ?: return null
+            val earlier = rejections.onRejected(clock.elapsedRealtime(), clock.bootCount()) ?: return null
             tamperLog.log(TamperEventType.REMOTE_COMMAND_REJECTED, result.reason.name + if (earlier > 0) " (+$earlier)" else "")
             return null
         }
@@ -81,9 +89,5 @@ class HandleRemoteMessageUseCase @Inject constructor(
     private companion object {
         const val MILLIS_PER_SECOND = 1_000L
         const val MILLIS_PER_MINUTE = 60_000L
-        const val REJECTION_LOG_WINDOW_MILLIS = 10 * 60_000L
-
-        /** Shared by all instances: the use case itself is created per injection. */
-        val rejections = RejectionThrottle(REJECTION_LOG_WINDOW_MILLIS)
     }
 }

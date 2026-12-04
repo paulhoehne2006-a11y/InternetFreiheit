@@ -33,7 +33,9 @@
     <string name="pin_setup_error_pin_disabled">Die PIN ist nach zu vielen Fehlversuchen gesperrt. Entsperre den Eltern-Bereich mit dem Notfall-Code und lege dort eine neue PIN fest.</string>
     <string name="pin_setup_error_change_expired">Die Freigabe ist abgelaufen (10 Minuten). Bitte gib deine aktuelle PIN noch einmal ein.</string>
     <string name="pin_setup_error_reset_expired">Die Freigabe ist abgelaufen (10 Minuten). Bitte gib den Notfall-Code noch einmal ein.</string>
-    <string name="pin_setup_start_over">Notfall-Code erneut eingeben</string>
+    <string name="pin_setup_start_over">Erneut mit Notfall-Code starten</string>
+    <string name="recovery_code_copy">Code kopieren</string>
+    <string name="recovery_code_copied">Notfall-Code kopiert</string>
     <string name="pin_setup_error_save_failed">Die PIN konnte nicht gespeichert werden. Bitte erneut versuchen.</string>
     <string name="pin_change_current_title">Aktuelle PIN eingeben</string>
     <string name="pin_change_current_subtitle">Bestätige zuerst deine aktuelle Eltern-PIN.</string>
@@ -211,6 +213,7 @@
     <string name="tamper_vpn_revoked">Internet-Filter (VPN) beendet</string>
     <string name="tamper_app_stop_attempt">Schutz war unterbrochen (App beendet?)</string>
     <string name="tamper_device_reboot">Gerät neu gestartet</string>
+    <string name="tamper_unguarded_boot_detected">Start ohne Schutz erkannt (z. B. abgesicherter Modus)</string>
     <string name="tamper_system_time_changed">Systemzeit oder Zeitzone geändert</string>
     <string name="tamper_multi_window_blocked">Split-Screen/Bild-in-Bild blockiert</string>
 
@@ -226,6 +229,9 @@
     <string name="block_title_daily_limit">Tageslimit für %1$s erreicht</string>
     <string name="block_body_daily_limit">Die %1$d Minuten für heute sind aufgebraucht. Mit deinem Guthaben bekommst du mehr Zeit.</string>
     <string name="block_body_daily_limit_tomorrow">Die %1$d Minuten für heute sind aufgebraucht. Morgen geht es weiter – oder sammle mit Bonus-Aufgaben Guthaben.</string>
+    <string name="block_title_category_limit">Tageslimit für %1$s erreicht</string>
+    <string name="block_body_category_limit">Tageslimit für diese Kategorie erreicht (%1$d Min.). Mit deinem Guthaben bekommst du mehr Zeit.</string>
+    <string name="block_body_category_limit_tomorrow">Tageslimit für diese Kategorie erreicht (%1$d Min.). Morgen geht es weiter – oder sammle mit Bonus-Aufgaben Guthaben.</string>
     <string name="block_title_generic">Diese App ist gerade gesperrt</string>
     <string name="block_open_tasks">Meine Aufgaben</string>
     <string name="block_reward_balance">Du hast %1$d Min Guthaben</string>
@@ -315,6 +321,7 @@
     <string name="child_reason_blocked">Gesperrt</string>
     <string name="child_reason_window">Erlaubt %1$s – %2$s Uhr</string>
     <string name="child_reason_not_today">Heute nicht erlaubt</string>
+    <string name="child_reason_category_limit">Kategorie-Zeit für heute aufgebraucht</string>
     <string name="child_reason_limit">Zeit für heute aufgebraucht</string>
     <string name="child_reason_learning">Lernzeit</string>
     <string name="child_reason_bedtime">Schlafenszeit</string>
@@ -609,4 +616,52 @@ Schlüssel: %2$s</string>
     <string name="protection_howto_battery">So geht’s: Im Dialog „Zulassen“ tippen, damit Android den Schutz nicht im Hintergrund beendet.</string>
     <string name="protection_howto_vpn">So geht’s: Im Dialog „OK“ tippen. Es wird kein Datenverkehr ins Internet umgeleitet – der VPN bleibt auf dem Gerät.</string>
     <string name="protection_howto_device_admin">So geht’s: Unten auf „Diese Geräteverwaltungs-App aktivieren“ tippen. Danach lässt sich die App nur mit Eltern-PIN entfernen.</string>
+
+    <!-- Holiday mode & category budgets -->
+    <string name="dashboard_holiday_mode_title">Ferienmodus</string>
+    <string name="dashboard_holiday_mode_body">Behandelt Wochentage wie Wochenende – Wochenend-Limits und -Zeitfenster gelten sofort.</string>
+    <string name="protection_category_budgets_title">Kategorie-Tagesbudgets</string>
+    <string name="protection_category_budgets_body">Gemeinsames Tageslimit für alle Apps einer Kategorie.</string>
+    <string name="protection_category_budget_off">Aus</string>
+    <string name="protection_category_budget_dialog_title">Tagesbudget: %1$s</string>
+
+    <!-- Authenticator key copy -->
+    <string name="authenticator_setup_copy_key">Schlüssel kopieren</string>
+    <string name="authenticator_setup_key_copied">Schlüssel kopiert</string>
+
+    <!-- App list sort, category filter & bulk actions -->
+    <string name="apps_refresh">App-Liste aktualisieren</string>
+    <string name="apps_select_mode">Mehrere Apps auswählen</string>
+    <string name="apps_sort_name">Name</string>
+    <string name="apps_sort_usage">Nutzung</string>
+    <string name="apps_sort_status">Status</string>
+    <string name="apps_sort_label">Sortieren: %1$s</string>
+    <string name="apps_category_all">Alle Kategorien</string>
+    <string name="apps_category_filter">Kategorie</string>
+    <plurals name="apps_selected_count">
+        <item quantity="one">%1$d App ausgewählt</item>
+        <item quantity="other">%1$d Apps ausgewählt</item>
+    </plurals>
+    <string name="apps_select_hint">Apps antippen zum Auswählen</string>
+    <string name="apps_bulk_block">Sperren</string>
+    <string name="apps_bulk_allow">Erlauben</string>
+    <string name="apps_bulk_limit">Limit</string>
+    <string name="apps_bulk_internet_off">Internet aus</string>
+    <string name="apps_bulk_internet_on">Internet an</string>
+    <string name="apps_bulk_limit_dialog_title">Tageslimit für Auswahl</string>
+    <string name="apps_bulk_blocked_message">Sperre gespeichert (%1$d).</string>
+    <string name="apps_bulk_allowed_message">Freigabe gespeichert (%1$d).</string>
+    <string name="apps_bulk_limit_set_message">Tageslimit (%1$d Min.) gespeichert (%2$d).</string>
+    <string name="apps_bulk_limit_cleared_message">Tageslimit entfernt (%1$d).</string>
+    <string name="apps_bulk_internet_blocked_message">Internet gesperrt (%1$d).</string>
+    <string name="apps_bulk_internet_allowed_message">Internet freigegeben (%1$d).</string>
+
+    <!-- App detail missing app -->
+    <string name="app_detail_not_installed_title">App nicht mehr installiert</string>
+    <string name="app_detail_not_installed_body">Die App „%1$s“ wurde offenbar von diesem Gerät entfernt.</string>
+
+    <!-- Tamper log filter -->
+    <string name="tamper_log_filter_all">Alle</string>
+    <string name="tamper_log_filter_incidents">Nur Vorfälle</string>
+    <string name="tamper_log_no_incidents">Keine Vorfälle protokolliert.</string>
 </resources>

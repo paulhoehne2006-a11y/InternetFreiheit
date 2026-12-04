@@ -26,6 +26,7 @@ internal val Teal100 = Color(0xFFCCFBF1)
 
 // Emerald – "allowed"
 internal val Emerald800 = Color(0xFF065F46)
+internal val Emerald700 = Color(0xFF047857)
 internal val Emerald600 = Color(0xFF059669)
 internal val Emerald400 = Color(0xFF34D399)
 internal val Emerald100 = Color(0xFFD1FAE5)
@@ -40,6 +41,7 @@ internal val Amber950 = Color(0xFF3A1D05)
 
 // Coral – "blocked"
 internal val Coral800 = Color(0xFF9A2E1C)
+internal val Coral700 = Color(0xFFB9381C)
 internal val Coral600 = Color(0xFFD9502F)
 internal val Coral300 = Color(0xFFFFA48C)
 internal val Coral100 = Color(0xFFFFE3DA)

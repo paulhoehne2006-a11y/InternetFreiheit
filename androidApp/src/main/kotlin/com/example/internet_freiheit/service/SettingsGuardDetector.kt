@@ -19,15 +19,28 @@ class SettingsGuardDetector(
         event: AccessibilityEvent,
         root: AccessibilityNodeInfo?,
         windowTitle: CharSequence?,
-    ): Boolean {
-        if (packageName in VPN_DIALOG_PACKAGES) return true
+    ): Boolean = isSensitive(
+        packageName = packageName,
+        className = event.className?.toString().orEmpty(),
+        eventTexts = event.text.map { it.toString() },
+        root = root,
+        windowTitle = windowTitle,
+    )
 
-        val className = event.className?.toString().orEmpty()
+    fun isSensitive(
+        packageName: String,
+        className: String,
+        eventTexts: List<String>,
+        root: AccessibilityNodeInfo?,
+        windowTitle: CharSequence?,
+    ): Boolean {
+        if (packageName in ALWAYS_SENSITIVE_PACKAGES) return true
+
         if (SENSITIVE_CLASS_HINTS.any { className.contains(it, ignoreCase = true) }) return true
 
         val titles = buildList {
             windowTitle?.toString()?.let(::add)
-            event.text.forEach { add(it.toString()) }
+            addAll(eventTexts)
         }.toMutableList()
 
         val texts = ArrayList<String>()
@@ -67,14 +80,18 @@ class SettingsGuardDetector(
 
     private fun isSensitiveTitle(title: String): Boolean {
         val normalized = title.trim()
-        return SENSITIVE_TITLES.any { normalized.equals(it, ignoreCase = true) }
+        if (normalized.isEmpty()) return false
+        return SENSITIVE_TITLE_PATTERNS.any { it.matcher(normalized).find() }
     }
 
     companion object {
+        private const val SAMSUNG_DEVICE_CARE_PACKAGE = "com.samsung.android.lool"
+
         val SETTINGS_PACKAGES = setOf(
             "com.android.settings",
             "com.google.android.permissioncontroller",
             "com.android.permissioncontroller",
+            SAMSUNG_DEVICE_CARE_PACKAGE,
         )
 
         val INSTALLER_PACKAGES = setOf(
@@ -86,6 +103,8 @@ class SettingsGuardDetector(
         val VPN_DIALOG_PACKAGES = setOf("com.android.vpndialogs")
 
         val GUARDED_PACKAGES: Set<String> = SETTINGS_PACKAGES + INSTALLER_PACKAGES + VPN_DIALOG_PACKAGES
+
+        private val ALWAYS_SENSITIVE_PACKAGES: Set<String> = VPN_DIALOG_PACKAGES + SAMSUNG_DEVICE_CARE_PACKAGE
 
         private const val MAX_DEPTH = 30
         private const val MAX_TEXTS = 400
@@ -101,23 +120,40 @@ class SettingsGuardDetector(
             "ToggleAccessibilityService",
             "UsageAccess",
             "ResetDashboard",
+            "LanguageSettings",
+            "LocalePicker",
+            "UserSettings",
+            "MultiUser",
+            "PrivateDns",
+            "AppNotificationSettings",
+            "BatteryOptimization",
+            "HighPower",
+            SAMSUNG_DEVICE_CARE_PACKAGE,
         )
 
         private val SENSITIVE_TITLES = listOf(
             "Entwickleroptionen", "Developer options",
             "Datum und Uhrzeit", "Datum & Uhrzeit", "Date & time", "Date and time",
             "VPN",
+            "Privates DNS", "Private DNS",
             "Geräteadministratoren", "Apps zur Geräteverwaltung", "Geräteadministrator-Apps",
             "Device admin apps", "Device administrators",
             "Bedienungshilfen", "Barrierefreiheit", "Eingabehilfe", "Accessibility",
             "Nutzungsdatenzugriff", "Zugriff auf Nutzungsdaten", "Usage access",
             "Über anderen Apps einblenden", "Display over other apps",
             "Optionen zum Zurücksetzen", "Zurücksetzen", "Reset options",
+            "Sprachen", "Languages",
+            "Mehrere Nutzer", "Multiple users",
+            "Gast", "Guest",
+            "Akkuoptimierung", "Battery optimization",
+            "Gerätewartung", "Device care",
         )
+
+        private val SENSITIVE_TITLE_PATTERNS = SENSITIVE_TITLES.map(::phrasePattern)
 
         private val ACTION_PATTERNS = listOf(
             "Deinstallieren", "Uninstall",
-            "Beenden erzwingen", "Stoppen erzwingen", "Force stop",
+            "Beenden erzwingen", "Stoppen erzwingen", "Stopp erzwingen", "Force stop",
             "Deaktivieren", "Deactivate",
             "Ausschalten", "Turn off",
             "Verwenden", "Use",

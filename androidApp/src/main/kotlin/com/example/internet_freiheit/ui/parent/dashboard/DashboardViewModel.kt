@@ -1,5 +1,6 @@
 package com.example.internet_freiheit.ui.parent.dashboard
 
+import android.util.Log
 import com.example.internet_freiheit.domain.usecase.EndScheduledModeTodayUseCase
 import com.example.internet_freiheit.domain.usecase.ExtendQuickModeUseCase
 import com.example.internet_freiheit.ui.common.UiMessageQueue
@@ -31,12 +32,15 @@ import com.example.internet_freiheit.domain.usecase.ObserveTodayTasksUseCase
 import com.example.internet_freiheit.domain.usecase.WeeklyReport
 import com.example.internet_freiheit.domain.usecase.UpdateQuickModeScheduleUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import com.example.internet_freiheit.ui.common.WhileUiSubscribed
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -96,6 +100,7 @@ data class DashboardUiState(
     val today: DashboardToday = DashboardToday(),
     val quickModes: List<QuickModeUi> = emptyList(),
     val blockAllInternet: Boolean = false,
+    val holidayMode: Boolean = false,
     val internetBlockedAppCount: Int = 0,
     val protectionStatus: ProtectionStatus? = null,
     val warnings: List<DashboardWarning> = emptyList(),
@@ -107,7 +112,7 @@ data class DashboardUiState(
 
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
-    quickModeRepository: QuickModeRepository,
+    private val quickModeRepository: QuickModeRepository,
     private val settingsRepository: ProtectionSettingsRepository,
     private val ruleRepository: AppRuleRepository,
     private val protectionStatusRepository: ProtectionStatusRepository,
@@ -128,6 +133,11 @@ class DashboardViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val protectionStatus = MutableStateFlow<ProtectionStatus?>(null)
+    private var statusRefreshJob: Job? = null
+
+    /** Monotonic token per quick mode to guard snackbar undo against later restarts/extensions. */
+    private val modeActionTokens = mutableMapOf<QuickMode, Long>()
+    private var nextModeToken = 0L
 
     val messages = UiMessageQueue()
     private val usageRefreshRequests = MutableStateFlow(0)
@@ -169,21 +179,32 @@ class DashboardViewModel @Inject constructor(
         combine(usage, weeklyReport, ::Pair),
     ) { (modes, today, clockChanged), settings, rules, status, (usageSnapshot, weekly) ->
         val internetBlockedAppCount = rules.count { it.internetBlocked && !it.alwaysAllowed }
+        val isWeekendToday = settings.holidayMode || clock.evaluationTime().isWeekend
+        val rulesByPackage = rules.associateBy { it.packageName }
+        val resolvedUsage = usageSnapshot?.copy(
+            topApps = usageSnapshot.topApps.map { item ->
+                item.copy(limitMinutes = rulesByPackage[item.packageName]?.dailyLimitFor(isWeekendToday))
+            },
+        )
         DashboardUiState(
             clockChanged = clockChanged,
             today = today,
             quickModes = modes,
             blockAllInternet = settings.blockAllInternet,
+            holidayMode = settings.holidayMode,
             internetBlockedAppCount = internetBlockedAppCount,
             protectionStatus = status,
             warnings = warningsFor(status, hasInternetRules = settings.blockAllInternet || internetBlockedAppCount > 0),
-            usage = usageSnapshot,
+            usage = resolvedUsage,
             weeklyReport = weekly,
         )
     }.stateIn(viewModelScope, WhileUiSubscribed, DashboardUiState())
 
     fun refresh() {
-        protectionStatus.value = protectionStatusRepository.currentStatus()
+        statusRefreshJob?.cancel()
+        statusRefreshJob = viewModelScope.launch {
+            protectionStatus.value = protectionStatusRepository.fetchStatus()
+        }
         usageRefreshRequests.value++
     }
 
@@ -193,55 +214,150 @@ class DashboardViewModel @Inject constructor(
     fun confirmClock() = clockIntegrity.clear()
 
     fun startMode(mode: QuickMode, durationMillis: Long?) {
+        val token = issueModeToken(mode)
         viewModelScope.launch {
-            activateQuickMode(mode, durationMillis)
-            enforcement.refresh()
-            messages.show(R.string.mode_started_message, actionRes = R.string.action_undo, onAction = { stopMode(mode, announce = false) })
+            try {
+                activateQuickMode(mode, durationMillis)
+                val activatedAtMillis = quickModeRepository.observeStates().first()
+                    .firstOrNull { it.mode == mode }
+                    ?.updatedAtMillis
+                enforcement.refresh()
+                if (modeActionTokens[mode] == token) {
+                    messages.show(
+                        R.string.mode_started_message,
+                        actionRes = R.string.action_undo,
+                        onAction = { undoStartMode(mode, token, activatedAtMillis) },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Starting mode $mode failed", e)
+                messages.show(R.string.action_failed_message)
+            }
         }
     }
 
     fun stopMode(mode: QuickMode) = stopMode(mode, announce = true)
 
     private fun stopMode(mode: QuickMode, announce: Boolean) {
+        issueModeToken(mode)
         viewModelScope.launch {
-            deactivateQuickMode(mode)
-            enforcement.refresh()
-            if (announce) messages.show(R.string.mode_stopped_message)
+            try {
+                deactivateQuickMode(mode)
+                enforcement.refresh()
+                if (announce) messages.show(R.string.mode_stopped_message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Stopping mode $mode failed", e)
+                messages.show(R.string.action_failed_message)
+            }
+        }
+    }
+
+    private fun undoStartMode(mode: QuickMode, expectedToken: Long, expectedUpdatedAtMillis: Long?) {
+        if (modeActionTokens[mode] != expectedToken) return
+        val undoToken = issueModeToken(mode)
+        viewModelScope.launch {
+            try {
+                val current = quickModeRepository.observeStates().first().firstOrNull { it.mode == mode }
+                if (modeActionTokens[mode] != undoToken) return@launch
+                if (current == null || !current.isActive) return@launch
+                if (expectedUpdatedAtMillis != null && current.updatedAtMillis != expectedUpdatedAtMillis) return@launch
+                deactivateQuickMode(mode)
+                enforcement.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Undoing mode $mode failed", e)
+                messages.show(R.string.action_failed_message)
+            }
         }
     }
 
     /** Adds time to a running mode in one step, so it never ends in between. */
     fun extendMode(mode: QuickMode, extraMillis: Long) {
+        issueModeToken(mode)
         viewModelScope.launch {
-            if (extendQuickMode(mode, extraMillis)) {
-                enforcement.refresh()
-                messages.show(R.string.mode_extended_message, (extraMillis / MINUTE_MILLIS).toInt())
+            try {
+                if (extendQuickMode(mode, extraMillis)) {
+                    enforcement.refresh()
+                    messages.show(R.string.mode_extended_message, (extraMillis / MINUTE_MILLIS).toInt())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Extending mode $mode failed", e)
+                messages.show(R.string.action_failed_message)
             }
         }
     }
 
     /** Ends tonight's scheduled bedtime; the schedule applies again next time. */
     fun endModeToday(mode: QuickMode) {
+        issueModeToken(mode)
         viewModelScope.launch {
-            endScheduledModeToday(mode)
-            enforcement.refresh()
-            messages.show(R.string.mode_ended_today_message)
+            try {
+                endScheduledModeToday(mode)
+                enforcement.refresh()
+                messages.show(R.string.mode_ended_today_message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Ending scheduled mode $mode failed", e)
+                messages.show(R.string.action_failed_message)
+            }
         }
     }
 
     fun setSchedule(mode: QuickMode, enabled: Boolean, window: TimeWindow) {
         viewModelScope.launch {
-            updateSchedule(mode, enabled, window)
-            enforcement.refresh()
+            try {
+                updateSchedule(mode, enabled, window)
+                enforcement.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Updating schedule for $mode failed", e)
+                messages.show(R.string.action_failed_message)
+            }
         }
     }
 
     fun setBlockAllInternet(blocked: Boolean) {
         viewModelScope.launch {
-            settingsRepository.update { it.copy(blockAllInternet = blocked) }
-            enforcement.refresh()
-            messages.show(if (blocked) R.string.internet_blocked_message else R.string.internet_unblocked_message)
+            try {
+                settingsRepository.update { it.copy(blockAllInternet = blocked) }
+                enforcement.refresh()
+                messages.show(if (blocked) R.string.internet_blocked_message else R.string.internet_unblocked_message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Updating internet block failed", e)
+                messages.show(R.string.action_failed_message)
+            }
         }
+    }
+
+    fun setHolidayMode(enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                settingsRepository.setHolidayMode(enabled)
+                enforcement.refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Updating holiday mode failed", e)
+                messages.show(R.string.action_failed_message)
+            }
+        }
+    }
+
+    private fun issueModeToken(mode: QuickMode): Long {
+        val token = ++nextModeToken
+        modeActionTokens[mode] = token
+        return token
     }
 
     private suspend fun loadUsage(): UsageSnapshot {
@@ -257,7 +373,7 @@ class DashboardViewModel @Inject constructor(
                     packageName = pkg,
                     label = launchable[pkg]?.label ?: pkg,
                     usedMillis = millis,
-                    limitMinutes = ruleRepository.getRule(pkg)?.dailyLimitFor(clock.evaluationTime().isWeekend),
+                    limitMinutes = null,
                 )
             }
         return UsageSnapshot(hasAccess = true, totalMillis = relevant.values.sum(), topApps = top)
@@ -294,6 +410,7 @@ class DashboardViewModel @Inject constructor(
     }
 
     private companion object {
+        const val TAG = "Dashboard"
         const val MINUTE_MILLIS = 60_000L
         const val MODE_TICK_MILLIS = 10_000L
         const val USAGE_REFRESH_MILLIS = 60_000L

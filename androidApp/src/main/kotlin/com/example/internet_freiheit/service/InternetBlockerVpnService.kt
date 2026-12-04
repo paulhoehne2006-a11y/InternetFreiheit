@@ -10,11 +10,13 @@ import android.util.Log
 import com.example.internet_freiheit.MainActivity
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.data.system.GuardStateStore
+import com.example.internet_freiheit.di.ApplicationScope
 import com.example.internet_freiheit.domain.model.InternetPolicy
 import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
 import com.example.internet_freiheit.domain.usecase.ComputeInternetPolicyUseCase
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,8 +30,13 @@ import javax.inject.Inject
 
 /**
  * Local on-device sinkhole VPN. Only the traffic of blocked apps is routed into the tunnel and
- * dropped; every other app keeps using the normal network directly. Without restrictions only this
- * app is routed, which keeps an always-on VPN connected without affecting other apps.
+ * dropped (including DNS via blackhole DNS servers); every other app keeps using the normal network
+ * directly.
+ *
+ * When no app is blocked ([InternetPolicy.Unrestricted] or empty [InternetPolicy.BlockOnly]), the
+ * tunnel is closed and the service stops cleanly. If Android's always-on VPN is enabled, a minimal
+ * keepalive tunnel with a non-default dummy route and this app excluded keeps the always-on status
+ * healthy without affecting any app or [RemoteControlClient].
  *
  * Android's "Block connections without VPN" (lockdown) cuts every app that is not routed through
  * the VPN off the network, which contradicts this split routing. It is detected and reported so
@@ -47,11 +54,25 @@ class InternetBlockerVpnService : VpnService() {
     @Inject
     lateinit var guardState: GuardStateStore
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Inject
+    @ApplicationScope
+    lateinit var applicationScope: CoroutineScope
+
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Uncaught coroutine exception in VPN service", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
     private val mutex = Mutex()
     private var tunnel: ParcelFileDescriptor? = null
     private var drainThread: Thread? = null
     private var appliedPolicy: InternetPolicy? = null
+    private var appliedAlwaysOn: Boolean? = null
+
+    private sealed interface TunnelDecision {
+        data object Close : TunnelDecision
+        data class Open(val descriptor: ParcelFileDescriptor) : TunnelDecision
+        data object Failed : TunnelDecision
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         scope.launch { applyCurrentPolicy() }
@@ -60,9 +81,12 @@ class InternetBlockerVpnService : VpnService() {
 
     override fun onRevoke() {
         guardState.vpnLockdownEnabled = false
-        scope.launch { tamperLog.log(TamperEventType.VPN_REVOKED) }
+        isUnrestrictedIdle = false
+        // Log on ApplicationScope so stopSelf() -> onDestroy() -> scope.cancel() cannot abort it.
+        applicationScope.launch { tamperLog.log(TamperEventType.VPN_REVOKED) }
         closeTunnel()
         appliedPolicy = null
+        appliedAlwaysOn = null
         stopSelf()
         super.onRevoke()
     }
@@ -80,54 +104,96 @@ class InternetBlockerVpnService : VpnService() {
             Log.w(TAG, "Cannot compute internet policy", e)
             return@withLock
         }
-        if (policy != appliedPolicy || tunnel == null) {
-            val newTunnel = establishTunnel(policy) ?: return@withLock
-            closeTunnel()
-            tunnel = newTunnel
-            isTunnelUp = true
-            startDrain(newTunnel)
-            appliedPolicy = policy
+        val alwaysOn = isAlwaysOn
+        if (policy == appliedPolicy && alwaysOn == appliedAlwaysOn && (tunnel != null || isUnrestrictedIdle)) {
+            guardState.vpnLockdownEnabled = isLockdownEnabled
+            return@withLock
         }
-        guardState.vpnLockdownEnabled = isLockdownEnabled
+        when (val decision = establishTunnel(policy, alwaysOn)) {
+            TunnelDecision.Close -> {
+                closeTunnel()
+                appliedPolicy = policy
+                appliedAlwaysOn = alwaysOn
+                isUnrestrictedIdle = true
+                guardState.vpnLockdownEnabled = false
+                stopSelf()
+            }
+            is TunnelDecision.Open -> {
+                closeTunnel()
+                tunnel = decision.descriptor
+                isTunnelUp = true
+                isUnrestrictedIdle = false
+                startDrain(decision.descriptor)
+                appliedPolicy = policy
+                appliedAlwaysOn = alwaysOn
+                guardState.vpnLockdownEnabled = isLockdownEnabled
+            }
+            TunnelDecision.Failed -> Unit
+        }
     }
 
-    private fun establishTunnel(policy: InternetPolicy): ParcelFileDescriptor? {
-        val builder = Builder()
-            .setSession(getString(R.string.vpn_session_name))
+    private fun establishTunnel(policy: InternetPolicy, alwaysOn: Boolean): TunnelDecision = when (policy) {
+        InternetPolicy.Unrestricted -> establishKeepaliveOrClose(alwaysOn)
+        is InternetPolicy.BlockAllExcept -> {
+            val builder = blockingBuilder()
+            ignoreMissing { builder.addDisallowedApplication(packageName) }
+            policy.allowedPackages.forEach { pkg -> ignoreMissing { builder.addDisallowedApplication(pkg) } }
+            tryEstablish(builder)
+        }
+        is InternetPolicy.BlockOnly -> {
+            val builder = blockingBuilder()
+            val added = policy.blockedPackages
+                .asSequence()
+                .filter { it != packageName }
+                .count { pkg -> ignoreMissing { builder.addAllowedApplication(pkg) } }
+            if (added == 0) {
+                establishKeepaliveOrClose(alwaysOn)
+            } else {
+                tryEstablish(builder)
+            }
+        }
+    }
+
+    private fun establishKeepaliveOrClose(alwaysOn: Boolean): TunnelDecision {
+        if (!alwaysOn) return TunnelDecision.Close
+        // Always-on VPN expects an active interface. Use a non-default /32 dummy route and exclude
+        // this app so neither blocked/unblocked apps nor RemoteControlClient are blackholed.
+        val builder = baseBuilder()
             .addAddress(TUN_ADDRESS_V4, 32)
-            .addRoute("0.0.0.0", 0)
-            .addAddress(TUN_ADDRESS_V6, 128)
-            .addRoute("::", 0)
-            .setMtu(MTU)
-            .setBlocking(true)
-            .setConfigureIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-        when (policy) {
-            InternetPolicy.Unrestricted -> builder.addAllowedApplication(packageName)
-            is InternetPolicy.BlockAllExcept -> {
-                builder.addDisallowedApplication(packageName)
-                policy.allowedPackages.forEach { pkg -> ignoreMissing { builder.addDisallowedApplication(pkg) } }
-            }
-            is InternetPolicy.BlockOnly -> {
-                val added = policy.blockedPackages.count { pkg -> ignoreMissing { builder.addAllowedApplication(pkg) } }
-                if (added == 0) builder.addAllowedApplication(packageName)
-            }
-        }
-        return try {
-            builder.establish()
-        } catch (e: IllegalStateException) {
-            Log.w(TAG, "VPN could not be established", e)
-            null
-        } catch (e: SecurityException) {
-            Log.w(TAG, "VPN could not be established", e)
-            null
-        }
+            .addRoute(BLACKHOLE_DNS_V4, 32)
+        ignoreMissing { builder.addDisallowedApplication(packageName) }
+        return tryEstablish(builder)
+    }
+
+    private fun baseBuilder(): Builder = Builder()
+        .setSession(getString(R.string.vpn_session_name))
+        .setMtu(MTU)
+        .setBlocking(true)
+        .setConfigureIntent(
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE,
+            ),
+        )
+
+    private fun blockingBuilder(): Builder = baseBuilder()
+        .addAddress(TUN_ADDRESS_V4, 32)
+        .addRoute("0.0.0.0", 0)
+        .addAddress(TUN_ADDRESS_V6, 128)
+        .addRoute("::", 0)
+        .addDnsServer(BLACKHOLE_DNS_V4)
+        .addDnsServer(BLACKHOLE_DNS_V6)
+
+    private fun tryEstablish(builder: Builder): TunnelDecision = try {
+        builder.establish()?.let(TunnelDecision::Open) ?: TunnelDecision.Failed
+    } catch (e: IllegalStateException) {
+        Log.w(TAG, "VPN could not be established", e)
+        TunnelDecision.Failed
+    } catch (e: SecurityException) {
+        Log.w(TAG, "VPN could not be established", e)
+        TunnelDecision.Failed
     }
 
     private inline fun ignoreMissing(block: () -> Unit): Boolean = try {
@@ -172,11 +238,18 @@ class InternetBlockerVpnService : VpnService() {
         private const val TAG = "InternetBlockerVpn"
         private const val TUN_ADDRESS_V4 = "10.215.173.1"
         private const val TUN_ADDRESS_V6 = "fdcf:7e2b:52a1::1"
+        private const val BLACKHOLE_DNS_V4 = "10.215.173.2"
+        private const val BLACKHOLE_DNS_V6 = "fdcf:7e2b:52a1::2"
         private const val MTU = 1500
 
         /** True while a tunnel of this process is established; lets the guard restart a lost VPN quickly. */
         @Volatile
         var isTunnelUp: Boolean = false
+            private set
+
+        /** True when the service intentionally closed its tunnel because the policy needs no blocking. */
+        @Volatile
+        var isUnrestrictedIdle: Boolean = false
             private set
 
         /** Starts or updates the VPN if the user has granted VPN permission. */

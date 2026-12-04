@@ -1,0 +1,42 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    name: Build, Lint & Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        # Matches gradle/gradle-daemon-jvm.properties (toolchainVendor=AZUL, toolchainVersion=21).
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests, lint, debug/release builds and androidTest compilation
+        run: >-
+          ./gradlew
+          :androidApp:testDebugUnitTest
+          :androidApp:lintDebug
+          :androidApp:assembleDebug
+          :androidApp:assembleRelease
+          :androidApp:compileDebugAndroidTestKotlin
+          --stacktrace

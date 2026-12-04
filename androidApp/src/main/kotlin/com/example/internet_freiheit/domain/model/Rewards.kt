@@ -14,8 +14,11 @@ object RewardPolicy {
     /** Extra minutes on every daily limit while the streak bonus is unlocked. */
     const val STREAK_BONUS_MINUTES = 15
 
-    /** Days of task history kept for the streak and the weekly report. */
-    const val HISTORY_DAYS = 35L
+    /**
+     * Days of task history kept for the streak and the weekly report. The streak looks back at most
+     * this many days (`today - HISTORY_DAYS` .. yesterday); older confirmations are deleted.
+     */
+    const val HISTORY_DAYS = 90L
 
     /**
      * Minutes to book when a task worth [taskMinutes] is confirmed, given what this task already

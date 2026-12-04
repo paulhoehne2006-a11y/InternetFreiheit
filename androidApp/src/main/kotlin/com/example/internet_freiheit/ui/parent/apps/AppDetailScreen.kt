@@ -1,6 +1,5 @@
 package com.example.internet_freiheit.ui.parent.apps
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,21 +14,25 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -39,9 +42,10 @@ import com.example.internet_freiheit.domain.model.AccessMode
 import com.example.internet_freiheit.domain.model.AppCategory
 import com.example.internet_freiheit.domain.model.AppRule
 import com.example.internet_freiheit.domain.model.TimeWindow
+import com.example.internet_freiheit.ui.common.UiMessageEffect
 import com.example.internet_freiheit.ui.common.usageText
 import com.example.internet_freiheit.ui.components.AppIcon
-import com.example.internet_freiheit.ui.parent.apps.AppDetailRoute
+import com.example.internet_freiheit.ui.components.SectionCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,7 +54,12 @@ fun AppDetailRoute(
     viewModel: AppDetailViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val message by viewModel.messages.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    UiMessageEffect(message, snackbarHostState, viewModel::onMessageShown)
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -76,10 +85,11 @@ fun AppDetailRoute(
             contentAlignment = Alignment.TopCenter,
         ) {
             val rule = uiState.rule
-            if (uiState.isLoading || rule == null) {
-                CircularProgressIndicator(Modifier.padding(32.dp))
-            } else {
-                AppDetailContent(
+            when {
+                uiState.isLoading -> CircularProgressIndicator(Modifier.padding(32.dp))
+                uiState.app == null -> MissingAppEmptyState(packageName = uiState.packageName, onBack = onBack)
+                rule == null -> CircularProgressIndicator(Modifier.padding(32.dp))
+                else -> AppDetailContent(
                     uiState = uiState,
                     rule = rule,
                     actions = AppDetailActions(
@@ -93,6 +103,26 @@ fun AppDetailRoute(
                         onCategoryChange = viewModel::setCategory,
                     ),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MissingAppEmptyState(packageName: String, onBack: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 760.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        SectionCard(
+            icon = Icons.Outlined.Info,
+            title = stringResource(R.string.app_detail_not_installed_title),
+            subtitle = stringResource(R.string.app_detail_not_installed_body, packageName),
+        ) {
+            FilledTonalButton(onClick = onBack, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(R.string.action_back))
             }
         }
     }

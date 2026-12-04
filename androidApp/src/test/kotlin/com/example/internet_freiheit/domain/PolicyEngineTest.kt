@@ -71,11 +71,10 @@ class PolicyEngineTest {
     }
 
     @Test
-    fun essentialAndAllowanceAndWhitelistOverrideEverything() {
+    fun essentialAndWhitelistOverrideEverything() {
         val punishment = listOf(activeMode(QuickMode.PUNISHMENT))
         val blocked = rule(accessMode = AccessMode.BLOCKED)
         assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(blocked, quickModes = punishment, essential = true)))
-        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(blocked, quickModes = punishment, allowance = true)))
         assertEquals(
             AccessDecision.Allowed,
             AccessPolicyEngine.evaluate(context(rule(accessMode = AccessMode.BLOCKED, alwaysAllowed = true), quickModes = punishment)),
@@ -274,9 +273,36 @@ class PolicyEngineTest {
     }
 
     @Test
-    fun parentAllowanceForOneAppBeatsEveryLock() {
-        val punished = context(rule(accessMode = AccessMode.BLOCKED), quickModes = listOf(activeMode(QuickMode.PUNISHMENT)), allowance = true)
-        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(punished))
+    fun punishmentAndBlockedAppBeatParentAllowanceForOneApp() {
+        val punished = context(rule(), quickModes = listOf(activeMode(QuickMode.PUNISHMENT)), allowance = true)
+        assertTrue(AccessPolicyEngine.evaluate(punished) is AccessDecision.Blocked)
+        val blocked = context(rule(accessMode = AccessMode.BLOCKED), allowance = true)
+        assertEquals(AccessDecision.Blocked(BlockReason.AppBlocked), AccessPolicyEngine.evaluate(blocked))
+    }
+
+    @Test
+    fun parentAllowanceForOneAppLiftsTimeRules() {
+        val limited = context(rule(limit = 10), usedMillis = 20 * 60_000L, allowance = true)
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(limited))
+        val bedtime = context(rule(), quickModes = listOf(activeMode(QuickMode.BEDTIME)), allowance = true)
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(bedtime))
+    }
+
+    @Test
+    fun nextChangeOfEssentialAndWhitelistedAppsIsOnlyMidnight() {
+        val timers = listOf(activeMode(QuickMode.PUNISHMENT, 90_000L))
+        val midnight = 12 * 3_600_000L
+        assertEquals(midnight, AccessPolicyEngine.nextChangeInMillis(context(rule(), quickModes = timers, essential = true)))
+        assertEquals(midnight, AccessPolicyEngine.nextChangeInMillis(context(rule(alwaysAllowed = true, limit = 5), quickModes = timers)))
+    }
+
+    @Test
+    fun internetEssentialPackagesAreNeverCutOff() {
+        val all = InternetPolicyEngine.compute(true, listOf(rule("a"), rule("b", alwaysAllowed = true)), setOf("sys"))
+        assertEquals(InternetPolicy.BlockAllExcept(setOf("b", "sys")), all)
+        val only = InternetPolicyEngine.compute(false, listOf(rule("a", internetBlocked = true), rule("sys", internetBlocked = true)), setOf("sys"))
+        assertEquals(InternetPolicy.BlockOnly(setOf("a")), only)
+        assertEquals(InternetPolicy.Unrestricted, InternetPolicyEngine.compute(false, listOf(rule("sys", internetBlocked = true)), setOf("sys")))
     }
 
     @Test

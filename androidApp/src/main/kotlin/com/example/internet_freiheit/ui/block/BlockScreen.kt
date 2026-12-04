@@ -11,11 +11,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -52,6 +55,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.internet_freiheit.R
@@ -60,6 +67,7 @@ import com.example.internet_freiheit.domain.usecase.RedeemSpecialAllowanceUseCas
 import com.example.internet_freiheit.ui.auth.lock.PinUnlockRoute
 import com.example.internet_freiheit.ui.common.durationText
 import com.example.internet_freiheit.ui.common.formatMinuteOfDay
+import com.example.internet_freiheit.ui.common.labelRes
 import com.example.internet_freiheit.ui.components.AppIcon
 
 
@@ -186,6 +194,7 @@ private fun BlockMessageScreen(
             text = if (isSettings) stringResource(R.string.block_settings_title) else blockTitle(uiState),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
         )
         Spacer(Modifier.height(12.dp))
         Text(
@@ -194,7 +203,7 @@ private fun BlockMessageScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        if (uiState.reason is BlockReason.DailyLimitReached) {
+        if (uiState.reason is BlockReason.DailyLimitReached || uiState.reason is BlockReason.CategoryLimitReached) {
             RewardOffer(uiState, onRedeem)
         }
         val target = uiState.target
@@ -218,7 +227,7 @@ private fun BlockMessageScreen(
                 onClick = onOpenTasks,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
+                    .heightIn(min = 56.dp),
             ) {
                 Icon(Icons.Outlined.TaskAlt, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(8.dp))
@@ -229,14 +238,14 @@ private fun BlockMessageScreen(
                 onClick = onGoHome,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
+                    .heightIn(min = 56.dp),
             ) { Text(stringResource(R.string.block_go_home)) }
         } else {
             Button(
                 onClick = onGoHome,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
+                    .heightIn(min = 56.dp),
             ) { Text(stringResource(R.string.block_go_home)) }
         }
         Spacer(Modifier.height(12.dp))
@@ -258,6 +267,7 @@ private fun BlockMessageScreen(
 }
 
 /** Reward minutes raise today's limits, so a used-up limit can be lifted right here. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RewardOffer(uiState: BlockOverlayState, onRedeem: (Int) -> Unit) {
     val balance = uiState.rewardBalanceMinutes
@@ -278,12 +288,15 @@ private fun RewardOffer(uiState: BlockOverlayState, onRedeem: (Int) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     RewardPolicy.REDEEM_OPTIONS_MINUTES.filter { it <= balance }.forEach { minutes ->
                         FilledTonalButton(
                             onClick = { onRedeem(minutes) },
                             enabled = !uiState.isRedeeming,
-                            modifier = Modifier.weight(1f),
                         ) { Text(stringResource(R.string.child_reward_redeem, minutes)) }
                     }
                 }
@@ -293,6 +306,7 @@ private fun RewardOffer(uiState: BlockOverlayState, onRedeem: (Int) -> Unit) {
                     text = stringResource(R.string.block_reward_failed),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
                 )
             }
         }
@@ -306,6 +320,7 @@ private fun SpecialAllowanceDurationScreen(onChoose: (Long) -> Unit, onCancel: (
             text = stringResource(R.string.special_allowance_action),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -340,6 +355,7 @@ private fun ParentOptionsScreen(
             text = stringResource(R.string.block_parent_options_title),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -380,6 +396,10 @@ private fun blockTitle(uiState: BlockOverlayState): String {
         )
         BlockReason.NotAllowedToday -> stringResource(R.string.block_title_not_today, app)
         is BlockReason.DailyLimitReached -> stringResource(R.string.block_title_daily_limit, app)
+        is BlockReason.CategoryLimitReached -> stringResource(
+            R.string.block_title_category_limit,
+            stringResource(reason.category.labelRes()),
+        )
         is BlockReason.LearningMode -> if (end != null) {
             stringResource(R.string.block_title_learning_until, end)
         } else {
@@ -418,6 +438,11 @@ private fun blockBody(uiState: BlockOverlayState): String = when (val reason = u
     } else {
         stringResource(R.string.block_body_daily_limit_tomorrow, reason.limitMinutes)
     }
+    is BlockReason.CategoryLimitReached -> if (uiState.rewardBalanceMinutes > 0) {
+        stringResource(R.string.block_body_category_limit, reason.limitMinutes)
+    } else {
+        stringResource(R.string.block_body_category_limit_tomorrow, reason.limitMinutes)
+    }
     is BlockReason.LearningMode -> stringResource(R.string.block_body_learning)
     is BlockReason.Bedtime -> stringResource(R.string.block_body_bedtime)
     is BlockReason.Punishment -> stringResource(R.string.block_body_punishment)
@@ -428,7 +453,7 @@ private fun blockBody(uiState: BlockOverlayState): String = when (val reason = u
 
 private fun BlockReason?.icon(): ImageVector = when (this) {
     is BlockReason.OutsideTimeWindow, BlockReason.NotAllowedToday, BlockReason.ClockChanged -> Icons.Outlined.Schedule
-    is BlockReason.DailyLimitReached -> Icons.Outlined.HourglassBottom
+    is BlockReason.DailyLimitReached, is BlockReason.CategoryLimitReached -> Icons.Outlined.HourglassBottom
     is BlockReason.LearningMode -> Icons.AutoMirrored.Outlined.MenuBook
     is BlockReason.Bedtime -> Icons.Outlined.Bedtime
     is BlockReason.TasksOpen -> Icons.Outlined.TaskAlt

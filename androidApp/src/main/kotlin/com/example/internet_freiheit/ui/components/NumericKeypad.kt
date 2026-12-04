@@ -19,6 +19,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.internet_freiheit.R
@@ -68,7 +71,9 @@ fun NumericKeypad(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0f),
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(keySize),
+                modifier = Modifier
+                    .size(keySize)
+                    .semantics { role = Role.Button },
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -89,7 +94,9 @@ private fun DigitKey(label: String, size: Dp, enabled: Boolean, onClick: () -> U
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.size(size),
+        modifier = Modifier
+            .size(size)
+            .semantics { role = Role.Button },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(text = label, style = KeypadDigitTextStyle)

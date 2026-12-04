@@ -8,6 +8,7 @@ import com.example.internet_freiheit.domain.model.TamperLogEntry
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -18,10 +19,10 @@ class TamperLogRepositoryImpl @Inject constructor(
     private val clock: ClockSource,
 ) : TamperLogRepository {
     override fun observeRecent(limit: Int): Flow<List<TamperLogEntry>> =
-        dao.observeRecent(limit).map { entities -> entities.map { it.toDomain() } }
+        dao.observeRecent(limit).map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
 
     override suspend fun log(type: TamperEventType, details: String?) {
-        dao.insert(
+        dao.insertAndTrim(
             TamperLogEntryEntity(
                 type = type,
                 wallClockMillis = clock.currentTimeMillis(),
@@ -29,8 +30,8 @@ class TamperLogRepositoryImpl @Inject constructor(
                 bootCount = clock.bootCount(),
                 details = details,
             ),
+            MAX_ENTRIES,
         )
-        dao.trimTo(MAX_ENTRIES)
     }
 
     override suspend fun entriesSince(fromMillis: Long): List<TamperLogEntry> = dao.getSince(fromMillis).map { it.toDomain() }

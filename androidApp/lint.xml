@@ -5,4 +5,8 @@
     <!-- Dependency and Gradle upgrades are done deliberately, not as a side effect of a lint run. -->
     <issue id="NewerVersionAvailable" severity="ignore" />
     <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <!-- Parental-control guard must stay exempt from OEM/Doze battery killing; direct distribution (non-Play-Store). -->
+    <issue id="BatteryLife">
+        <ignore path="src/main/kotlin/com/example/internet_freiheit/ui/permissions/ProtectionItemLauncher.kt" />
+    </issue>
 </lint>

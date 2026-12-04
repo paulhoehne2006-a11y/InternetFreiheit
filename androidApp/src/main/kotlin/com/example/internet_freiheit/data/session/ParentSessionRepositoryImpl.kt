@@ -31,6 +31,7 @@ class ParentSessionRepositoryImpl @Inject constructor(
 
     override fun lock() {
         leaveAllowedUntil = NONE
+        settingsAccessUntil = NONE
         _isUnlocked.value = false
     }
 
@@ -46,10 +47,18 @@ class ParentSessionRepositoryImpl @Inject constructor(
         settingsAccessUntil = clock.elapsedRealtime() + durationMillis
     }
 
+    override fun revokeSettingsAccess() {
+        settingsAccessUntil = NONE
+    }
+
     override fun hasSettingsAccess(): Boolean = clock.elapsedRealtime() <= settingsAccessUntil
 
     override fun grantAppAllowance(packageName: String, durationMillis: Long) {
         appAllowances[packageName] = clock.elapsedRealtime() + durationMillis
+    }
+
+    override fun endAppAllowances() {
+        appAllowances.clear()
     }
 
     override fun appAllowanceRemainingMillis(packageName: String): Long {

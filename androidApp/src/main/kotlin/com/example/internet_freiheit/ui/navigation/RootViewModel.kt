@@ -8,11 +8,17 @@ import com.example.internet_freiheit.domain.usecase.ObservePinConfiguredUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
+
+/** Everything the root navigation needs from persisted state, plus the once-resolved start destination. */
+data class RootState(
+    val isPinConfigured: Boolean,
+    val isSetupCompleted: Boolean,
+    val startRoute: AppRoute,
+)
 
 @HiltViewModel
 class RootViewModel @Inject constructor(
@@ -23,27 +29,32 @@ class RootViewModel @Inject constructor(
 
     val isParentUnlocked: StateFlow<Boolean> = session.isUnlocked
 
-    val isPinConfigured: StateFlow<Boolean> =
-        observePinConfigured().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    @Volatile
+    private var resolvedStartRoute: AppRoute? = null
 
-    val isSetupCompleted: StateFlow<Boolean> =
-        settings.settings.map { it.setupCompleted }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    /** Start destination, resolved once per activity lifetime; null while loading. */
-    val startRoute: StateFlow<AppRoute?> = flow {
-        val pinConfigured = observePinConfigured().first()
-        val setupCompleted = settings.settings.first().setupCompleted
-        emit(
-            when {
-                !pinConfigured -> AppRoute.Setup
-                session.isUnlocked.value -> parentHome(setupCompleted)
-                else -> AppRoute.ChildHome
-            },
+    /** PIN state, setup state and initial route from one source; null until both stores have emitted. */
+    val rootState: StateFlow<RootState?> = combine(
+        observePinConfigured(),
+        settings.settings.map { it.setupCompleted },
+    ) { pinConfigured, setupCompleted ->
+        val start = resolvedStartRoute ?: resolveStartRoute(pinConfigured, setupCompleted).also {
+            resolvedStartRoute = it
+        }
+        RootState(
+            isPinConfigured = pinConfigured,
+            isSetupCompleted = setupCompleted,
+            startRoute = start,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private fun resolveStartRoute(pinConfigured: Boolean, setupCompleted: Boolean): AppRoute = when {
+        !pinConfigured -> AppRoute.Setup
+        session.isUnlocked.value -> parentHome(setupCompleted)
+        else -> AppRoute.ChildHome
+    }
+
     /** Where an unlocked parent lands: the assistant until it was finished once. */
-    fun parentHome(setupCompleted: Boolean = isSetupCompleted.value): AppRoute =
+    fun parentHome(setupCompleted: Boolean = rootState.value?.isSetupCompleted ?: false): AppRoute =
         if (setupCompleted) AppRoute.ParentArea else AppRoute.Setup
 
     fun lock() = session.lock()

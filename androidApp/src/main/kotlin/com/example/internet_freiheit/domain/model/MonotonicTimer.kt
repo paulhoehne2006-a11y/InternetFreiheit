@@ -19,7 +19,7 @@ data class MonotonicTimer(
     }
 
     fun isSameBoot(nowElapsedRealtime: Long, bootCount: Int): Boolean =
-        bootCount == anchorBootCount && nowElapsedRealtime >= anchorElapsedRealtime
+        bootCount >= 0 && anchorBootCount >= 0 && bootCount == anchorBootCount && nowElapsedRealtime >= anchorElapsedRealtime
 
     fun remainingMillis(nowElapsedRealtime: Long, bootCount: Int): Long =
         (durationMillis - consumedMillis - sinceAnchor(nowElapsedRealtime, bootCount)).coerceAtLeast(0L)
