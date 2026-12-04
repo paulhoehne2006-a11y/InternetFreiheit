@@ -1,5 +1,7 @@
 package com.example.internet_freiheit.domain
 
+import com.example.internet_freiheit.domain.model.AppCategory
+import com.example.internet_freiheit.domain.engine.DefaultRules
 import com.example.internet_freiheit.domain.model.ClockDriftPolicy
 import com.example.internet_freiheit.domain.model.RejectionThrottle
 import com.example.internet_freiheit.domain.model.RewardPolicy
@@ -68,5 +70,15 @@ class RulesAndPoliciesTest {
         assertNull(throttle.onRejected(minute))
         assertNull(throttle.onRejected(2 * minute))
         assertEquals(2, throttle.onRejected(11 * minute))
+    }
+
+    @Test
+    fun distractingAppsAreNeverAllowedByDefault() {
+        // Snapchat registers as camera, but is social media.
+        assertFalse(DefaultRules.suggestsAlwaysAllowed(AppCategory.SOCIAL_MEDIA, isToolApp = false, isPreinstalledCamera = true))
+        assertFalse(DefaultRules.suggestsAlwaysAllowed(AppCategory.ENTERTAINMENT, isToolApp = true, isPreinstalledCamera = false))
+        assertTrue(DefaultRules.suggestsAlwaysAllowed(AppCategory.UTILITY, isToolApp = false, isPreinstalledCamera = true))
+        assertTrue(DefaultRules.suggestsAlwaysAllowed(AppCategory.COMMUNICATION, isToolApp = true, isPreinstalledCamera = false))
+        assertFalse(DefaultRules.suggestsAlwaysAllowed(AppCategory.UTILITY, isToolApp = false, isPreinstalledCamera = false))
     }
 }

@@ -45,7 +45,10 @@ internal class ForegroundTracker {
         /** Range read on the first query, so an app opened long before the guard started is found. */
         const val INITIAL_LOOKBACK_MILLIS = 24 * 60 * 60_000L
 
-        /** Re-read events this far back, as the system may record them slightly late. */
-        const val OVERLAP_MILLIS = 10_000L
+        /**
+         * Re-read events this far back: some devices (seen on Samsung) record them several seconds
+         * late, and an event that arrives after the range moved past it would be lost for good.
+         */
+        const val OVERLAP_MILLIS = 2 * 60_000L
     }
 }

@@ -1,5 +1,6 @@
 package com.example.internet_freiheit.data.apps
 
+import com.example.internet_freiheit.domain.engine.DefaultRules
 import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
@@ -50,7 +51,10 @@ class InstalledAppRepositoryImpl @Inject constructor(
 
     private data class DeviceRoles(
         val essential: Set<String>,
+        /** Phone, SMS, contacts and clock apps. */
         val defaultWhitelist: Set<String>,
+        /** Every app that can take a photo, including third-party ones such as Snapchat. */
+        val cameras: Set<String>,
         val communication: Set<String>,
         val browsers: Set<String>,
     )
@@ -99,14 +103,20 @@ class InstalledAppRepositoryImpl @Inject constructor(
         val pkg = info.packageName
         val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
             (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+        val isPreinstalled = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        val category = inferCategory(info, roles, isSystem)
         return InstalledApp(
             packageName = pkg,
             label = info.loadLabel(packageManager).toString(),
             isSystemApp = isSystem,
-            inferredCategory = inferCategory(info, roles, isSystem),
+            inferredCategory = category,
             // Packages without launcher entry can only be reached through other apps (dialogs, pickers).
             isEssential = pkg in roles.essential || !hasLauncherEntry,
-            isDefaultWhitelisted = pkg in roles.defaultWhitelist,
+            isDefaultWhitelisted = DefaultRules.suggestsAlwaysAllowed(
+                category = category,
+                isToolApp = pkg in roles.defaultWhitelist,
+                isPreinstalledCamera = pkg in roles.cameras && isPreinstalled,
+            ),
         )
     }
 
@@ -157,7 +167,8 @@ class InstalledAppRepositoryImpl @Inject constructor(
         }
         return DeviceRoles(
             essential = essential,
-            defaultWhitelist = (dialers + smsApps + contacts + cameras + clocks).toSet(),
+            defaultWhitelist = (dialers + smsApps + contacts + clocks).toSet(),
+            cameras = cameras,
             communication = (dialers + smsApps + contacts).toSet(),
             browsers = browsers,
         )
