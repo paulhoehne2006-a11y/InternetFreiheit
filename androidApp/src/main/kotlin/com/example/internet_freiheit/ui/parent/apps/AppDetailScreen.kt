@@ -26,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,6 +88,14 @@ fun AppDetailRoute(
             val rule = uiState.rule
             when {
                 uiState.isLoading -> CircularProgressIndicator(Modifier.padding(32.dp))
+                uiState.loadFailed -> Column(Modifier.padding(24.dp)) {
+                    Text(
+                        text = stringResource(R.string.app_detail_load_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.action_retry)) }
+                }
                 uiState.app == null -> MissingAppEmptyState(packageName = uiState.packageName, onBack = onBack)
                 rule == null -> CircularProgressIndicator(Modifier.padding(32.dp))
                 else -> AppDetailContent(

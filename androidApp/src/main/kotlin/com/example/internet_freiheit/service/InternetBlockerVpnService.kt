@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.example.internet_freiheit.MainActivity
@@ -259,7 +260,8 @@ class InternetBlockerVpnService : VpnService() {
         } catch (e: IOException) {
             Log.w(TAG, "Closing tunnel failed", e)
         }
-        if (thread != null && thread !== Thread.currentThread()) {
+        // Closing the descriptor wakes the blocked read; waiting for the thread must never stall the main thread.
+        if (thread != null && thread !== Thread.currentThread() && Looper.myLooper() != Looper.getMainLooper()) {
             try {
                 thread.join(DRAIN_JOIN_TIMEOUT_MILLIS)
             } catch (e: InterruptedException) {

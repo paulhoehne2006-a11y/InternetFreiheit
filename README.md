@@ -74,7 +74,7 @@ Ein Modul `androidApp` mit Kotlin, Jetpack Compose, Hilt, Room und DataStore.
 
 - Die **Unit-Tests** prüfen Regel-Logik (inkl. Ferienmodus und Kategorie-Tagesbudgets), Zeitfenster, Pausen, Belohnungen, Uhrzeit-Schutz, Settings-Guard-Erkennung, PIN-Sperre/TOTP-Replay-Schutz, Einrichtungsablauf und Fernsteuerungs-Codec.
 - Die **Gerätetests** (Emulator oder Handy) prüfen alle Datenbank-Migrationen (Schema 1 → 5), das Belohnungskonto mit echter Datenbank sowie Compose-UI-Guards.
-- **CI-Workflow & APK-Download:** `.github/workflows/ci.yml` führt bei jedem Push auf `main` und bei Pull Requests automatisch Unit-Tests, `lintDebug`, Debug- und Release-Build sowie die Kompilierung der Android-Tests mit JDK 21 aus und lädt die gebaute Debug- und Release-APK als GitHub-Actions-Artefakte (`internet-freiheit-debug-apk`, `internet-freiheit-release-apk`) zum direkten Download aufs Handy hoch.
+- **CI-Workflow & APK-Download:** `.github/workflows/ci.yml` führt bei jedem Push auf `main` und bei Pull Requests automatisch Unit-Tests, `lintDebug`, Debug- und Release-Build sowie die Kompilierung der Android-Tests mit JDK 21 aus und lädt die gebaute Debug- und Release-APK als GitHub-Actions-Artefakte (`internet-freiheit-debug-apk`, `internet-freiheit-release-apk`) hoch. Direkt aufs Handy installierbar ist nur die Debug-APK; die Release-APK ist in der CI unsigniert (siehe Release-Signing).
 
 ### Release-Signing
 

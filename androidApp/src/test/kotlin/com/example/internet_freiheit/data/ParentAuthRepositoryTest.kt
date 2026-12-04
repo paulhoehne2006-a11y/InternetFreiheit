@@ -108,6 +108,22 @@ class ParentAuthRepositoryTest {
     }
 
     @Test
+    fun pinResetWithRecoveryCodeAlsoReEnablesTheReleasePin() = runTest {
+        val recovery = repository.setupInitialPin("4826")
+        assertTrue(repository.setReleasePin("7391"))
+        guess(LockoutPolicy.ATTEMPTS_UNTIL_DISABLED) { repository.verifyReleasePin("1119") }
+        assertTrue(repository.isReleaseDisabled())
+
+        // Merely entering the recovery code does not count as a login yet.
+        assertEquals(PinVerificationResult.Success, repository.verifyRecoveryCode(recovery.digits))
+        assertTrue(repository.isReleaseDisabled())
+
+        repository.completePinReset("9371")
+        assertFalse(repository.isReleaseDisabled())
+        assertEquals(PinVerificationResult.Success, repository.verifyReleasePin("7391"))
+    }
+
+    @Test
     fun totpReplayProtectionRejectsSameCodeTwiceInSameWindow() = runTest {
         repository.setupInitialPin("4826")
         val setup = repository.createReleaseAuthenticator()

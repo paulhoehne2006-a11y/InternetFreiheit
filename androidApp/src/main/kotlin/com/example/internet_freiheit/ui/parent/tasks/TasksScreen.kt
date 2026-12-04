@@ -113,6 +113,7 @@ fun TasksTab(viewModel: TasksViewModel = hiltViewModel()) {
         onEdit = { editingTaskId = it.id },
         onSetDone = viewModel::setDoneToday,
         onDelete = { pendingDeleteTaskId = it.id },
+        onRetry = viewModel::retry,
     )
     draft?.let { current ->
         TaskDialog(
@@ -147,10 +148,22 @@ fun TasksScreen(
     onEdit: (ChoreTask) -> Unit,
     onSetDone: (Long, Boolean) -> Unit,
     onDelete: (ChoreTask) -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         if (uiState.isLoading) {
             CircularProgressIndicator(Modifier.padding(top = 48.dp))
+            return@Box
+        }
+        if (uiState.loadFailed) {
+            Column(Modifier.padding(24.dp)) {
+                Text(
+                    text = stringResource(R.string.tasks_load_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+            }
             return@Box
         }
         LazyColumn(

@@ -252,6 +252,20 @@ private fun BlockMessageScreen(
                     .fillMaxWidth()
                     .heightIn(min = 56.dp),
             ) { Text(stringResource(R.string.block_go_home)) }
+            if (uiState.reason is BlockReason.DailyLimitReached || uiState.reason is BlockReason.CategoryLimitReached) {
+                // Bonus tasks earn minutes that lift a used-up limit.
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onOpenTasks,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
+                ) {
+                    Icon(Icons.Outlined.TaskAlt, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.block_open_tasks))
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {

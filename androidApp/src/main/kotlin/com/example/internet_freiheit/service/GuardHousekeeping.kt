@@ -259,7 +259,6 @@ class GuardHousekeeping @Inject constructor(
         ApplicationExitInfo.REASON_CRASH_NATIVE,
         ApplicationExitInfo.REASON_ANR,
         ApplicationExitInfo.REASON_INITIALIZATION_FAILURE,
-        ApplicationExitInfo.REASON_PERMISSION_CHANGE,
         ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
         ApplicationExitInfo.REASON_DEPENDENCY_DIED,
         -> true
@@ -280,6 +279,8 @@ class GuardHousekeeping @Inject constructor(
             ApplicationExitInfo.REASON_USER_REQUESTED,
             ApplicationExitInfo.REASON_USER_STOPPED,
             ApplicationExitInfo.REASON_SIGNALED,
+            // Android kills the app when one of its permissions is revoked, e.g. in the settings.
+            ApplicationExitInfo.REASON_PERMISSION_CHANGE,
         )
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,6 +45,8 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -84,6 +87,7 @@ fun DashboardTab(
         onScheduleChange = viewModel::setSchedule,
         onBlockAllInternetChange = viewModel::setBlockAllInternet,
         onHolidayModeChange = viewModel::setHolidayMode,
+        onRetryLoad = viewModel::refresh,
     )
 }
 
@@ -102,6 +106,7 @@ fun DashboardScreen(
     onExtendMode: (QuickMode, Long) -> Unit = { _, _ -> },
     onEndModeToday: (QuickMode) -> Unit = {},
     onHolidayModeChange: (Boolean) -> Unit = {},
+    onRetryLoad: () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -130,18 +135,38 @@ fun DashboardScreen(
                 QuickModeCard(mode, onStartMode, onStopMode, onScheduleChange, onExtendMode, onEndModeToday)
             }
             item { SectionTitle(stringResource(R.string.dashboard_usage)) }
-            item { UsageCard(uiState.usage, onOpenProtection, onOpenApp) }
+            item {
+                if (uiState.usageFailed) {
+                    LoadFailedCard(onRetryLoad)
+                } else {
+                    UsageCard(uiState.usage, onOpenProtection, onOpenApp)
+                }
+            }
             item { SectionTitle(stringResource(R.string.weekly_report_title)) }
             item {
                 val report = uiState.weeklyReport
-                if (report != null) {
-                    WeeklyReportCard(report, onOpenApp)
-                } else {
-                    WeeklyReportLoadingCard()
+                when {
+                    report != null -> WeeklyReportCard(report, onOpenApp)
+                    uiState.weeklyReportFailed -> LoadFailedCard(onRetryLoad)
+                    else -> WeeklyReportLoadingCard()
                 }
             }
             item { SectionTitle(stringResource(R.string.dashboard_internet)) }
             item { InternetCard(uiState, onBlockAllInternetChange) }
+        }
+    }
+}
+
+@Composable
+private fun LoadFailedCard(onRetry: () -> Unit) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.padding(20.dp)) {
+            Text(
+                text = stringResource(R.string.dashboard_load_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
         }
     }
 }
@@ -294,7 +319,9 @@ private fun HolidayModeCard(holidayMode: Boolean, onHolidayModeChange: (Boolean)
             MaterialTheme.colorScheme.onSecondaryContainer
         },
         trailing = {
+            val switchLabel = stringResource(R.string.dashboard_holiday_mode_title)
             Switch(
+                modifier = Modifier.semantics { contentDescription = switchLabel },
                 checked = holidayMode,
                 onCheckedChange = { enabled ->
                     haptic.performHapticFeedback(if (enabled) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)

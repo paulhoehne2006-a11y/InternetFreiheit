@@ -183,7 +183,7 @@ fun ChildHomeScreen(
                     uiState.loadFailed -> Unit
                     uiState.modes.isNotEmpty() -> items(uiState.modes, key = { it.mode }) { ModeCard(it) }
                     uiState.openRequiredTasks > 0 -> item { TasksPendingCard(uiState.openRequiredTasks) }
-                    allowanceEnd == null -> item { FreeCard() }
+                    allowanceEnd == null -> item { FreeCard(someAppsBlocked = uiState.blockedApps.isNotEmpty()) }
                 }
                 if (uiState.tasks.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.child_section_tasks)) }
@@ -194,8 +194,11 @@ fun ChildHomeScreen(
                     item { RewardsCard(uiState.streak, uiState.rewardBalanceMinutes, uiState.isRedeeming, onRedeemReward) }
                 }
                 if (!uiState.isDeviceLocked && !uiState.loadFailed) {
-                    item { SectionTitle(stringResource(R.string.child_section_time)) }
-                    if (uiState.restrictedApps.isEmpty()) {
+                    // A used-up limit moves the app to the blocked list, so "no limits" would be wrong then.
+                    if (uiState.restrictedApps.isNotEmpty() || uiState.blockedApps.isEmpty()) {
+                        item { SectionTitle(stringResource(R.string.child_section_time)) }
+                    }
+                    if (uiState.restrictedApps.isEmpty() && uiState.blockedApps.isEmpty()) {
                         item {
                             Text(
                                 text = stringResource(R.string.child_no_limits),
@@ -204,7 +207,7 @@ fun ChildHomeScreen(
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         }
-                    } else {
+                    } else if (uiState.restrictedApps.isNotEmpty()) {
                         appStatusItems("restricted", uiState.restrictedApps) { restrictedText(it) }
                     }
                     if (uiState.blockedApps.isNotEmpty()) {
@@ -270,14 +273,15 @@ private fun TasksPendingCard(openCount: Int) {
 }
 
 @Composable
-private fun FreeCard() {
+private fun FreeCard(someAppsBlocked: Boolean) {
     val colors = InternetFreiheitThemeExtras.statusColors
     SectionCard(
-        icon = Icons.Outlined.CheckCircle,
-        title = stringResource(R.string.child_free_title),
-        subtitle = stringResource(R.string.child_free_body),
-        iconContainerColor = colors.allowedContainer,
-        iconContentColor = colors.onAllowedContainer,
+        // With single apps blocked, "all free" would contradict the list of blocked apps below.
+        icon = if (someAppsBlocked) Icons.Outlined.Lock else Icons.Outlined.CheckCircle,
+        title = stringResource(if (someAppsBlocked) R.string.child_no_mode_title else R.string.child_free_title),
+        subtitle = stringResource(if (someAppsBlocked) R.string.child_no_mode_body else R.string.child_free_body),
+        iconContainerColor = if (someAppsBlocked) colors.limitedContainer else colors.allowedContainer,
+        iconContentColor = if (someAppsBlocked) colors.onLimitedContainer else colors.onAllowedContainer,
     )
 }
 

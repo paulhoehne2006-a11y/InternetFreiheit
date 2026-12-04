@@ -20,7 +20,12 @@ import com.example.internet_freiheit.domain.usecase.SetTaskDoneTodayUseCase
 import com.example.internet_freiheit.domain.usecase.TaskListItem
 import com.example.internet_freiheit.ui.common.WhileUiSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -34,6 +39,7 @@ data class TasksUiState(
     val isLoading: Boolean = true,
     val today: LocalDate = LocalDate.MIN,
     val items: List<TaskListItem> = emptyList(),
+    val loadFailed: Boolean = false,
 )
 
 /** Input of the add/edit dialog; validated before saving. */
@@ -81,9 +87,24 @@ class TasksViewModel @Inject constructor(
 
     private val writeMutex = Mutex()
 
-    val uiState: StateFlow<TasksUiState> = observeTaskList()
-        .map { TasksUiState(isLoading = false, today = it.today, items = it.items) }
+    private val reloadRequests = MutableStateFlow(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uiState: StateFlow<TasksUiState> = reloadRequests
+        .flatMapLatest {
+            observeTaskList()
+                .map { TasksUiState(isLoading = false, today = it.today, items = it.items) }
+                .onStart { emit(TasksUiState()) }
+                .catch { e ->
+                    Log.w(TAG, "Loading tasks failed", e)
+                    emit(TasksUiState(isLoading = false, loadFailed = true))
+                }
+        }
         .stateIn(viewModelScope, WhileUiSubscribed, TasksUiState())
+
+    fun retry() {
+        reloadRequests.value++
+    }
 
     fun save(draft: TaskDraft) {
         if (!draft.isValid) return

@@ -122,6 +122,9 @@
     <string name="apps_filter_limited">Eingeschränkt</string>
     <string name="apps_filter_free">Frei</string>
     <string name="apps_load_failed">Die Apps konnten nicht geladen werden.</string>
+    <string name="tasks_load_failed">Die Aufgaben konnten nicht geladen werden.</string>
+    <string name="dashboard_load_failed">Die Nutzungsdaten konnten nicht geladen werden.</string>
+    <string name="app_detail_load_failed">Die App-Regeln konnten nicht geladen werden.</string>
     <string name="apps_filter_system">System</string>
     <string name="apps_empty">Keine passenden Apps gefunden.</string>
     <string name="app_status_essential">Immer verfügbar</string>
@@ -312,6 +315,8 @@
     <string name="child_parent_area">Eltern</string>
     <string name="child_free_title">Alles frei</string>
     <string name="child_free_body">Gerade gelten keine besonderen Sperren.</string>
+    <string name="child_no_mode_title">Kein Modus aktiv</string>
+    <string name="child_no_mode_body">Einzelne Apps sind gerade gesperrt. Welche, siehst du unten.</string>
     <string name="child_section_time">Deine Zeit heute</string>
     <string name="child_section_blocked">Gerade gesperrt</string>
     <string name="child_no_limits">Heute gibt es keine Zeitlimits.</string>
@@ -687,5 +692,7 @@ Schlüssel: %2$s</string>
     <string name="remote_server_url_hint">Nur verschlüsselte https://-Adressen ohne Zugangsdaten.</string>
     <string name="remote_server_url_invalid">Bitte eine gültige https://-Adresse eingeben.</string>
     <string name="remote_server_url_saved">Server-Adresse gespeichert.</string>
+    <string name="remote_server_change_title">Server wechseln?</string>
+    <string name="remote_server_change_confirm">Der Kurzbefehl auf dem iPhone nutzt noch den alten Server. Danach musst du ihn mit der neuen Adresse neu einrichten.</string>
     <string name="remote_server_reset">Standard (ntfy.sh)</string>
 </resources>

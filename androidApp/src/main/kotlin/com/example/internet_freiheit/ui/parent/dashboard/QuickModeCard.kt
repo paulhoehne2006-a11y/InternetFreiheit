@@ -25,6 +25,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.QuickMode
 import com.example.internet_freiheit.domain.model.QuickModeState
@@ -85,7 +87,9 @@ internal fun QuickModeCard(
                         contentPadding = PaddingValues(horizontal = 0.dp),
                     ) { Text(stringResource(R.string.mode_bedtime_change_times, window.format())) }
                 }
+                val switchLabel = stringResource(R.string.mode_bedtime_schedule)
                 Switch(
+                    modifier = Modifier.semantics { contentDescription = switchLabel },
                     checked = mode.isScheduleEnabled,
                     onCheckedChange = { enabled ->
                         haptic.performHapticFeedback(if (enabled) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)

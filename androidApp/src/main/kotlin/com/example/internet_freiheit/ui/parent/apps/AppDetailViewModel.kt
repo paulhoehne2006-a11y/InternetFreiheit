@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,6 +41,7 @@ data class AppDetailUiState(
     val usedTodayMillis: Long = 0L,
     /** "Block all internet" is on: only always-allowed apps stay online. */
     val blockAllInternet: Boolean = false,
+    val loadFailed: Boolean = false,
 )
 
 @HiltViewModel
@@ -63,22 +65,10 @@ class AppDetailViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AppDetailUiState(packageName = packageName))
     val uiState: StateFlow<AppDetailUiState> = _uiState.asStateFlow()
 
+    private var loadJob: Job? = null
+
     init {
-        viewModelScope.launch {
-            val app = installedApps.getApp(packageName)
-            val used = usageRepository.usageTodayMillis()[packageName] ?: 0L
-            val defaultCreatedAt = clock.currentTimeMillis()
-            ruleRepository.observeRule(packageName).collect { stored ->
-                val rule = stored ?: DefaultRules.forApp(packageName, app, defaultCreatedAt)
-                _uiState.update { state ->
-                    if (writeMutex.isLocked && state.rule != null) {
-                        state.copy(isLoading = false, app = app, usedTodayMillis = used)
-                    } else {
-                        state.copy(isLoading = false, app = app, rule = rule, usedTodayMillis = used)
-                    }
-                }
-            }
-        }
+        load()
         viewModelScope.launch {
             protectionSettings.settings.collect { settings ->
                 _uiState.update { it.copy(blockAllInternet = settings.blockAllInternet) }
@@ -87,6 +77,37 @@ class AppDetailViewModel @Inject constructor(
     }
 
     fun onMessageShown(id: Long) = messageQueue.shown(id)
+
+    fun retry() {
+        if (loadJob?.isActive == true) return
+        _uiState.update { it.copy(isLoading = true, loadFailed = false) }
+        load()
+    }
+
+    private fun load() {
+        loadJob = viewModelScope.launch {
+            try {
+                val app = installedApps.getApp(packageName)
+                val used = usageRepository.usageTodayMillis()[packageName] ?: 0L
+                val defaultCreatedAt = clock.currentTimeMillis()
+                ruleRepository.observeRule(packageName).collect { stored ->
+                    val rule = stored ?: DefaultRules.forApp(packageName, app, defaultCreatedAt)
+                    _uiState.update { state ->
+                        if (writeMutex.isLocked && state.rule != null) {
+                            state.copy(isLoading = false, loadFailed = false, app = app, usedTodayMillis = used)
+                        } else {
+                            state.copy(isLoading = false, loadFailed = false, app = app, rule = rule, usedTodayMillis = used)
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Loading $packageName failed", e)
+                _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+            }
+        }
+    }
 
     fun setAccessMode(mode: AccessMode) = updateRule { rule ->
         if (mode == AccessMode.TIME_WINDOW && rule.weekdayWindow == null && rule.weekendWindow == null) {

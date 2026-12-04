@@ -140,15 +140,29 @@ fun RemoteControlSection(viewModel: RemoteControlViewModel = hiltViewModel()) {
     }
 
     val current = config
+    // A new server breaks the shortcut already set up on the iPhone, so ask first.
+    var pendingServerUrl by rememberSaveable { mutableStateOf<String?>(null) }
     if (detailsOpen && current != null) {
         RemoteControlDialog(
             config = current,
             isSavingServer = isSavingServer,
             serverUrlError = serverUrlError,
             serverUrlSaved = serverUrlSaved,
-            onSaveServerUrl = viewModel::updateServerUrl,
+            onSaveServerUrl = { pendingServerUrl = it },
             onServerUrlInputChange = viewModel::clearServerUrlFeedback,
             onDismiss = viewModel::closeDetails,
+        )
+    }
+    pendingServerUrl?.let { url ->
+        ConfirmDialog(
+            title = stringResource(R.string.remote_server_change_title),
+            text = stringResource(R.string.remote_server_change_confirm),
+            confirmLabel = stringResource(R.string.action_save),
+            onConfirm = {
+                pendingServerUrl = null
+                viewModel.updateServerUrl(url)
+            },
+            onDismiss = { pendingServerUrl = null },
         )
     }
     if (confirmRepair) {

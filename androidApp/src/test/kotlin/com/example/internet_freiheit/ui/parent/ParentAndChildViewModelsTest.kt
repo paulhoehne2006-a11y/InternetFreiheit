@@ -322,7 +322,16 @@ class ParentAndChildViewModelsTest {
         var requestDoneCalls = 0
         var requestDoneGate: CompletableDeferred<Unit>? = null
 
-        override fun observeTasks(): Flow<List<ChoreTask>> = tasks.asStateFlow()
+        /** Number of upcoming observeTasks() subscriptions that fail, to test error states. */
+        var failingObservations = 0
+
+        override fun observeTasks(): Flow<List<ChoreTask>> {
+            if (failingObservations > 0) {
+                failingObservations--
+                return kotlinx.coroutines.flow.flow { throw java.io.IOException("database unavailable") }
+            }
+            return tasks.asStateFlow()
+        }
         override suspend fun getTasks(): List<ChoreTask> = tasks.value
         override fun observeCompletions(): Flow<List<TaskCompletion>> = completions.asStateFlow()
         override suspend fun getCompletions(date: LocalDate): List<TaskCompletion> =
@@ -695,6 +704,34 @@ class ParentAndChildViewModelsTest {
 
         assertEquals(0, taskRepo.undoCalls)
         assertEquals(R.string.task_deleted_message, vm.messages.current.value?.textRes)
+    }
+
+    @Test
+    fun tasksShowLoadErrorAndRecoverOnRetry() = runTest(mainDispatcherRule.dispatcher) {
+        val clock = FakeClock(wall = baseWallMillis)
+        val taskRepo = FakeTaskRepository().apply { failingObservations = 1 }
+        val rewards = FakeRewardRepository()
+        val enforcement = FakeEnforcementController()
+        val vm = TasksViewModel(
+            observeTaskList = ObserveTaskListUseCase(taskRepo, clock),
+            taskRepository = taskRepo,
+            saveTask = SaveTaskUseCase(taskRepo),
+            deleteTask = DeleteTaskUseCase(taskRepo),
+            setTaskDoneToday = SetTaskDoneTodayUseCase(taskRepo, rewards, immediateTransaction, clock, enforcement),
+            enforcement = enforcement,
+            clock = clock,
+        )
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+
+        // A failed load must end the spinner and offer a retry instead.
+        assertTrue(vm.uiState.value.loadFailed)
+        assertFalse(vm.uiState.value.isLoading)
+
+        vm.retry()
+        runCurrent()
+        assertFalse(vm.uiState.value.loadFailed)
+        assertFalse(vm.uiState.value.isLoading)
     }
 
     // --- 4. ProtectionViewModel ---

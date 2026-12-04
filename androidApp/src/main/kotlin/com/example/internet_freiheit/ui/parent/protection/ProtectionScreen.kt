@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -133,6 +135,12 @@ fun ProtectionTab(
             if (current != null) {
                 items(ProtectionItem.entries, key = { it.name }) { item ->
                     ProtectionItemCard(item, item.isGranted(current), onSetUp = { onSetUp(item) })
+                }
+            } else {
+                item(key = "status_loading") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.padding(16.dp))
+                    }
                 }
             }
             // The lockdown warning above already leads to the VPN settings.
@@ -240,7 +248,12 @@ private fun ScreenBreakCard(
         title = stringResource(R.string.protection_break_title),
         subtitle = stringResource(R.string.protection_break_body, useMinutes, durationMinutes),
         trailing = {
-            Switch(checked = enabled, onCheckedChange = onToggle)
+            val switchLabel = stringResource(R.string.protection_break_title)
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                modifier = Modifier.semantics { contentDescription = switchLabel },
+            )
         },
     ) {
         if (enabled) {
