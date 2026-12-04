@@ -3,6 +3,9 @@ package com.example.internet_freiheit.service
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import com.example.internet_freiheit.MainActivity
+import android.content.Intent
+import android.app.PendingIntent
 import androidx.core.app.NotificationCompat
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.BlockReason
@@ -30,6 +33,15 @@ class LockWarningNotifier @Inject constructor(
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setTimeoutAfter(timeoutMillis)
+            // Opens the child's overview: tasks, rewards and what stays open.
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context,
+                    0,
+                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
             .build()
         manager.notify(NOTIFICATION_ID, notification)
     }

@@ -1,5 +1,8 @@
 package com.example.internet_freiheit.ui.block
 
+import com.example.internet_freiheit.domain.model.RewardPolicy
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.Stars
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,7 +62,6 @@ import com.example.internet_freiheit.ui.common.durationText
 import com.example.internet_freiheit.ui.common.formatMinuteOfDay
 import com.example.internet_freiheit.ui.components.AppIcon
 
-private const val MINUTE = 60_000L
 
 /** Content of the guard's lock overlay window. Stateless: all logic lives in the overlay manager. */
 @Composable
@@ -75,6 +77,8 @@ fun BlockOverlayContent(state: BlockOverlayState, actions: BlockOverlayActions) 
                 onGoHome = actions::goHome,
                 onParentPin = actions::requestParentPin,
                 onSpecialAllowance = actions::requestSpecialAllowance,
+                onOpenTasks = actions::openChildHome,
+                onRedeem = actions::redeemReward,
             )
             BlockStage.RELEASE_DURATION -> SpecialAllowanceDurationScreen(
                 onChoose = actions::chooseSpecialAllowanceDuration,
@@ -91,7 +95,7 @@ fun BlockOverlayContent(state: BlockOverlayState, actions: BlockOverlayActions) 
                         onCancel = actions::cancelSpecialAllowance,
                     )
                 } else {
-                    OverlaySurface {}
+                    MissingControllerScreen(onBack = actions::cancelSpecialAllowance)
                 }
             }
             BlockStage.PIN -> {
@@ -105,7 +109,7 @@ fun BlockOverlayContent(state: BlockOverlayState, actions: BlockOverlayActions) 
                         onCancel = actions::cancelParentPin,
                     )
                 } else {
-                    OverlaySurface {}
+                    MissingControllerScreen(onBack = actions::cancelParentPin)
                 }
             }
             BlockStage.PARENT_OPTIONS -> ParentOptionsScreen(
@@ -142,12 +146,24 @@ private fun OverlaySurface(content: @Composable () -> Unit) {
     }
 }
 
+/** Never a dead end: shown only if the PIN entry could not be prepared. */
+@Composable
+private fun MissingControllerScreen(onBack: () -> Unit) {
+    OverlaySurface {
+        CircularProgressIndicator()
+        Spacer(Modifier.height(24.dp))
+        TextButton(onClick = onBack) { Text(stringResource(R.string.action_back)) }
+    }
+}
+
 @Composable
 private fun BlockMessageScreen(
     uiState: BlockOverlayState,
     onGoHome: () -> Unit,
     onParentPin: () -> Unit,
     onSpecialAllowance: () -> Unit,
+    onOpenTasks: () -> Unit,
+    onRedeem: (Int) -> Unit,
 ) {
     val isSettings = uiState.target is BlockTarget.ProtectedSettings
     OverlaySurface {
@@ -173,11 +189,14 @@ private fun BlockMessageScreen(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = if (isSettings) stringResource(R.string.block_settings_body) else blockBody(uiState.reason),
+            text = if (isSettings) stringResource(R.string.block_settings_body) else blockBody(uiState),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (uiState.reason is BlockReason.DailyLimitReached) {
+            RewardOffer(uiState, onRedeem)
+        }
         val target = uiState.target
         if (target is BlockTarget.App && uiState.appLabel != null) {
             Spacer(Modifier.height(28.dp))
@@ -193,12 +212,33 @@ private fun BlockMessageScreen(
             }
         }
         Spacer(Modifier.height(36.dp))
-        Button(
-            onClick = onGoHome,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-        ) { Text(stringResource(R.string.block_go_home)) }
+        if (uiState.reason is BlockReason.TasksOpen) {
+            // The way out of this lock: straight to the list of open tasks.
+            Button(
+                onClick = onOpenTasks,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+            ) {
+                Icon(Icons.Outlined.TaskAlt, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(stringResource(R.string.block_open_tasks))
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onGoHome,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+            ) { Text(stringResource(R.string.block_go_home)) }
+        } else {
+            Button(
+                onClick = onGoHome,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+            ) { Text(stringResource(R.string.block_go_home)) }
+        }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
             TextButton(onClick = onParentPin) {
@@ -206,12 +246,54 @@ private fun BlockMessageScreen(
                 Spacer(Modifier.size(6.dp))
                 Text(stringResource(R.string.block_parent_pin))
             }
-            if (uiState.releaseAvailable && !isSettings) {
+            if (uiState.releaseAvailable && !isSettings && uiState.specialAllowanceHelps) {
                 TextButton(onClick = onSpecialAllowance) {
                     Icon(Icons.Outlined.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(6.dp))
                     Text(stringResource(R.string.special_allowance_action))
                 }
+            }
+        }
+    }
+}
+
+/** Reward minutes raise today's limits, so a used-up limit can be lifted right here. */
+@Composable
+private fun RewardOffer(uiState: BlockOverlayState, onRedeem: (Int) -> Unit) {
+    val balance = uiState.rewardBalanceMinutes
+    if (balance <= 0) return
+    val smallest = RewardPolicy.REDEEM_OPTIONS_MINUTES.min()
+    Spacer(Modifier.height(24.dp))
+    ElevatedCard(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Stars, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.size(10.dp))
+                Text(stringResource(R.string.block_reward_balance, balance), style = MaterialTheme.typography.titleMedium)
+            }
+            if (balance < smallest) {
+                Text(
+                    text = stringResource(R.string.block_reward_too_little, smallest, smallest - balance),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    RewardPolicy.REDEEM_OPTIONS_MINUTES.filter { it <= balance }.forEach { minutes ->
+                        FilledTonalButton(
+                            onClick = { onRedeem(minutes) },
+                            enabled = !uiState.isRedeeming,
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(R.string.child_reward_redeem, minutes)) }
+                    }
+                }
+            }
+            if (uiState.redeemFailed) {
+                Text(
+                    text = stringResource(R.string.block_reward_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
@@ -268,7 +350,7 @@ private fun ParentOptionsScreen(
         )
         Spacer(Modifier.height(28.dp))
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf(15 * MINUTE, 30 * MINUTE, 60 * MINUTE).forEach { duration ->
+            RedeemSpecialAllowanceUseCase.ALLOWED_DURATIONS.forEach { duration ->
                 FilledTonalButton(onClick = { onGrant(duration) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.block_grant_for, durationText(duration)))
                 }
@@ -285,7 +367,8 @@ private fun ParentOptionsScreen(
 
 @Composable
 private fun blockTitle(uiState: BlockOverlayState): String {
-    val app = uiState.appLabel.orEmpty()
+    // Until the evaluation is back, a neutral title instead of " ist gesperrt" without a name.
+    val app = uiState.appLabel ?: return stringResource(R.string.block_title_generic)
     val end = uiState.endTimeText
     return when (val reason = uiState.reason) {
         BlockReason.AppBlocked, null -> stringResource(R.string.block_title_app_blocked, app)
@@ -326,11 +409,15 @@ private fun blockTitle(uiState: BlockOverlayState): String {
 }
 
 @Composable
-private fun blockBody(reason: BlockReason?): String = when (reason) {
+private fun blockBody(uiState: BlockOverlayState): String = when (val reason = uiState.reason) {
     BlockReason.AppBlocked, null -> stringResource(R.string.block_body_app_blocked)
     is BlockReason.OutsideTimeWindow -> stringResource(R.string.block_body_time_window)
     BlockReason.NotAllowedToday -> stringResource(R.string.block_body_not_today)
-    is BlockReason.DailyLimitReached -> stringResource(R.string.block_body_daily_limit, reason.limitMinutes)
+    is BlockReason.DailyLimitReached -> if (uiState.rewardBalanceMinutes > 0) {
+        stringResource(R.string.block_body_daily_limit, reason.limitMinutes)
+    } else {
+        stringResource(R.string.block_body_daily_limit_tomorrow, reason.limitMinutes)
+    }
     is BlockReason.LearningMode -> stringResource(R.string.block_body_learning)
     is BlockReason.Bedtime -> stringResource(R.string.block_body_bedtime)
     is BlockReason.Punishment -> stringResource(R.string.block_body_punishment)

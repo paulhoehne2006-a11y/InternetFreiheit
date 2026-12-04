@@ -1,5 +1,12 @@
 package com.example.internet_freiheit.ui.child
 
+import com.example.internet_freiheit.domain.model.BlockReason
+import com.example.internet_freiheit.domain.model.AccessDecision
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import com.example.internet_freiheit.ui.common.UiMessageQueue
+import com.example.internet_freiheit.R
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.internet_freiheit.domain.model.QuickMode
@@ -64,6 +71,13 @@ data class ChildHomeUiState(
     val rewardBalanceMinutes: Int = 0,
     /** Any task exists at all; otherwise rewards are not shown. */
     val hasTasks: Boolean = false,
+    /** The overview could not be loaded; the screen offers to try again. */
+    val loadFailed: Boolean = false,
+    /** Tasks whose done report is being sent, so a second tap does nothing. */
+    val busyTaskIds: Set<Long> = emptySet(),
+    val isRedeeming: Boolean = false,
+    /** Required tasks that lock games, videos and browsers right now. */
+    val openRequiredTasks: Int = 0,
 )
 
 /** A PIN prompt shown on top of the child screen. */
@@ -94,6 +108,10 @@ class ChildHomeViewModel @Inject constructor(
 
     private val refreshRequests = MutableStateFlow(0)
     private var pinScope: CoroutineScope? = null
+    private val busyTaskIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val isRedeeming = MutableStateFlow(false)
+
+    val messages = UiMessageQueue()
 
     private val _pinRequest = MutableStateFlow<ChildPinRequest?>(null)
     val pinRequest: StateFlow<ChildPinRequest?> = _pinRequest.asStateFlow()
@@ -101,8 +119,17 @@ class ChildHomeViewModel @Inject constructor(
     private val _isChoosingAllowanceDuration = MutableStateFlow(false)
     val isChoosingAllowanceDuration: StateFlow<Boolean> = _isChoosingAllowanceDuration.asStateFlow()
 
-    /** Reloaded on request and every 30 seconds, only while the screen is visible. */
-    private val overview: Flow<ChildOverview> = combine(refreshRequests, ticker()) { _, _ -> }.map { getOverview() }
+    /** Reloaded on request and every 30 seconds, only while the screen is visible; null if loading failed. */
+    private val overview: Flow<ChildOverview?> = combine(refreshRequests, ticker()) { _, _ -> }.map {
+        try {
+            getOverview()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Loading the overview failed", e)
+            null
+        }
+    }
 
     private val rewards: Flow<Triple<TaskStreak, Int, Boolean>> = combine(
         observeTaskStreak(),
@@ -110,13 +137,16 @@ class ChildHomeViewModel @Inject constructor(
         observeTaskList(),
     ) { streak, balance, list -> Triple(streak, balance, list.items.isNotEmpty()) }
 
-    val uiState: StateFlow<ChildHomeUiState> = combine(
+    private val content: Flow<ChildHomeUiState> = combine(
         overview,
         observeTodayTasks(),
         observeReleasePinConfigured(),
         observeSpecialAllowanceEnd(),
         rewards,
     ) { overview, tasks, releaseConfigured, allowanceEnd, (streak, balance, hasTasks) ->
+        if (overview == null) {
+            return@combine ChildHomeUiState(isLoading = false, loadFailed = true, tasks = tasks, rewardBalanceMinutes = balance, streak = streak, hasTasks = hasTasks)
+        }
         val now = clock.currentTimeMillis()
         val modes = overview.activeModes.map { active ->
             ChildModeUi(
@@ -128,10 +158,14 @@ class ChildHomeViewModel @Inject constructor(
         val allowanceActive = allowanceEnd != null && allowanceEnd > now
         ChildHomeUiState(
             isLoading = false,
-            modes = modes,
-            isDeviceLocked = !allowanceActive && modes.any { it.mode == QuickMode.BEDTIME || it.mode == QuickMode.PUNISHMENT },
+            // A special allowance lifts every mode but punishment.
+            modes = if (allowanceActive) modes.filter { it.mode == QuickMode.PUNISHMENT } else modes,
+            isDeviceLocked = modes.any { it.mode == QuickMode.PUNISHMENT } || (!allowanceActive && modes.any { it.mode == QuickMode.BEDTIME }),
             restrictedApps = overview.restrictedApps,
             blockedApps = overview.blockedApps,
+            openRequiredTasks = overview.blockedApps
+                .mapNotNull { ((it.decision as? AccessDecision.Blocked)?.reason as? BlockReason.TasksOpen)?.openCount }
+                .maxOrNull() ?: 0,
             tasks = tasks,
             canRequestSpecialAllowance = releaseConfigured && !allowanceActive,
             specialAllowanceEndsAtMillis = allowanceEnd.takeIf { allowanceActive },
@@ -139,17 +173,56 @@ class ChildHomeViewModel @Inject constructor(
             rewardBalanceMinutes = balance,
             hasTasks = hasTasks,
         )
+    }
+
+    val uiState: StateFlow<ChildHomeUiState> = combine(content, busyTaskIds, isRedeeming) { state, busy, redeeming ->
+        state.copy(busyTaskIds = busy, isRedeeming = redeeming)
     }.stateIn(viewModelScope, WhileUiSubscribed, ChildHomeUiState())
+
+    fun retry() {
+        refreshRequests.value++
+    }
 
     /** The child reports [task] as done; it stays open until a parent confirms it. */
     fun reportTaskDone(task: TaskDayStatus) {
-        viewModelScope.launch { requestTaskDone(task.task.id) }
+        val id = task.task.id
+        if (id in busyTaskIds.value) return
+        busyTaskIds.update { it + id }
+        viewModelScope.launch {
+            try {
+                requestTaskDone(id)
+                messages.show(R.string.child_task_reported_message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Reporting a task failed", e)
+                messages.show(R.string.child_action_failed)
+            } finally {
+                busyTaskIds.update { it - id }
+            }
+        }
     }
 
     /** Redeems earned minutes; every daily limit is raised by them for today. */
     fun redeem(minutes: Int) {
+        if (isRedeeming.value) return
+        isRedeeming.value = true
         viewModelScope.launch {
-            if (redeemReward(minutes)) refreshRequests.value++
+            try {
+                if (redeemReward(minutes)) {
+                    refreshRequests.value++
+                    messages.show(R.string.child_reward_redeemed_message, minutes)
+                } else {
+                    messages.show(R.string.block_reward_failed)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Redeeming failed", e)
+                messages.show(R.string.child_action_failed)
+            } finally {
+                isRedeeming.value = false
+            }
         }
     }
 
@@ -213,6 +286,7 @@ class ChildHomeViewModel @Inject constructor(
     }
 
     private companion object {
+        const val TAG = "ChildHome"
         const val REFRESH_MILLIS = 30_000L
     }
 }

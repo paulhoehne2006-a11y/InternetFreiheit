@@ -1,5 +1,7 @@
 package com.example.internet_freiheit.ui.navigation
 
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,11 +36,13 @@ fun InternetFreiheitNavHost(
     val startRoute by rootViewModel.startRoute.collectAsStateWithLifecycle()
     val start = startRoute
     if (start == null) {
+        // Reading the encrypted PIN state can take a moment on a cold start.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
-        )
+            contentAlignment = Alignment.Center,
+        ) { CircularProgressIndicator() }
         return
     }
 

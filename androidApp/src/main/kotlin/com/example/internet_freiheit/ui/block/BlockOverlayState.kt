@@ -36,7 +36,16 @@ data class BlockOverlayState(
     val pinController: PinUnlockController? = null,
     /** A release PIN exists, so the child can ask for a special allowance here. */
     val releaseAvailable: Boolean = false,
-)
+    /** Reward minutes the child could redeem to raise today's daily limits. */
+    val rewardBalanceMinutes: Int = 0,
+    val isRedeeming: Boolean = false,
+    /** Redeeming did not work (e.g. the balance changed meanwhile). */
+    val redeemFailed: Boolean = false,
+) {
+    /** A special allowance lifts only time-based rules; it cannot help against these. */
+    val specialAllowanceHelps: Boolean
+        get() = reason !is BlockReason.Punishment && reason != BlockReason.AppBlocked
+}
 
 /** User actions on the lock overlay. */
 interface BlockOverlayActions {
@@ -62,4 +71,10 @@ interface BlockOverlayActions {
 
     /** Back to the lock message from any special allowance step. */
     fun cancelSpecialAllowance()
+
+    /** Opens the child's overview with tasks and rewards. */
+    fun openChildHome()
+
+    /** Redeems reward minutes right on the lock screen. */
+    fun redeemReward(minutes: Int)
 }

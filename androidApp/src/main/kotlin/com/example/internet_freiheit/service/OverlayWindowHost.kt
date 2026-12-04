@@ -59,28 +59,24 @@ class OverlayWindowHost(
             owner = lifecycleOwner
             lifecycleOwner.resume()
             true
-        } catch (e: WindowManager.BadTokenException) {
-            Log.w(TAG, "Overlay window rejected", e)
-            lifecycleOwner.destroy()
-            false
-        } catch (e: SecurityException) {
-            Log.w(TAG, "Overlay window not permitted", e)
+        } catch (e: RuntimeException) {
+            // BadTokenException, SecurityException or any other refusal of the window manager.
+            Log.w(TAG, "Overlay window could not be added", e)
             lifecycleOwner.destroy()
             false
         }
     }
 
     fun detach() {
-        root?.let { view ->
-            try {
-                windowManager.removeViewImmediate(view)
-            } catch (e: IllegalArgumentException) {
-                Log.w(TAG, "Overlay window already removed", e)
-            }
+        try {
+            root?.let(windowManager::removeViewImmediate)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Overlay window already removed", e)
+        } finally {
+            owner?.destroy()
+            root = null
+            owner = null
         }
-        owner?.destroy()
-        root = null
-        owner = null
     }
 
     private fun layoutParams() = WindowManager.LayoutParams(

@@ -18,6 +18,8 @@ import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.usecase.AppAccessResult
 import com.example.internet_freiheit.domain.usecase.EvaluateAppAccessUseCase
+import com.example.internet_freiheit.domain.usecase.ObserveRewardBalanceUseCase
+import com.example.internet_freiheit.domain.usecase.RedeemRewardUseCase
 import com.example.internet_freiheit.domain.usecase.ObserveReleasePinConfiguredUseCase
 import com.example.internet_freiheit.domain.usecase.RedeemSpecialAllowanceUseCase
 import com.example.internet_freiheit.ui.auth.lock.PinUnlockControllerFactory
@@ -71,6 +73,8 @@ class BlockOverlayManager @Inject constructor(
     private val redeemSpecialAllowance: RedeemSpecialAllowanceUseCase,
     private val lockWarning: LockWarningNotifier,
     clockIntegrity: ClockIntegrityRepository,
+    observeRewardBalance: ObserveRewardBalanceUseCase,
+    private val redeemRewardMinutes: RedeemRewardUseCase,
 ) : BlockOverlayActions {
 
     private val errorHandler = CoroutineExceptionHandler { _, e -> Log.w(TAG, "Overlay task failed", e) }
@@ -78,6 +82,7 @@ class BlockOverlayManager @Inject constructor(
     private val state = MutableStateFlow<BlockOverlayState?>(null)
     private val recentBlocks = RecentBlockCache(RECENT_BLOCK_TTL_MILLIS)
     private val releasePinConfigured = observeReleasePinConfigured().stateIn(scope, SharingStarted.Eagerly, false)
+    private val rewardBalance = observeRewardBalance().stateIn(scope, SharingStarted.Eagerly, 0)
 
     private var accessibilityService: AccessibilityService? = null
     private var host: OverlayWindowHost? = null
@@ -106,6 +111,10 @@ class BlockOverlayManager @Inject constructor(
         scope.launch {
             // The overlay was removed while the screen was off; re-check as soon as the device is unlocked.
             screenState.userPresent.collect { foregroundPackage?.let(::handleForeground) }
+        }
+        scope.launch {
+            // Keeps the redeem offer on the lock screen in step with the account.
+            rewardBalance.collect { balance -> state.update { it?.copy(rewardBalanceMinutes = balance) } }
         }
         scope.launch {
             // A hand-set clock locks the app in front at once; a parent's confirmation unlocks it.
@@ -232,6 +241,7 @@ class BlockOverlayManager @Inject constructor(
                 reason = reason,
                 endTimeText = endTimeText(reason),
                 releaseAvailable = releasePinConfigured.value,
+                rewardBalanceMinutes = rewardBalance.value,
             )
         }
         val current = state.value
@@ -415,6 +425,39 @@ class BlockOverlayManager @Inject constructor(
     override fun cancelSpecialAllowance() {
         disposePin()
         state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null) }
+    }
+
+    override fun openChildHome() {
+        if (state.value == null) return
+        hide()
+        // Without an open parent session the app starts on the child's overview.
+        startActivitySafely(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        )
+    }
+
+    override fun redeemReward(minutes: Int) {
+        val current = state.value ?: return
+        val target = current.target as? BlockTarget.App ?: return
+        if (current.isRedeeming) return
+        state.value = current.copy(isRedeeming = true, redeemFailed = false)
+        scope.launch {
+            val redeemed = try {
+                redeemRewardMinutes(minutes)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Redeeming failed", e)
+                false
+            }
+            state.update { if (it?.target == target) it.copy(isRedeeming = false, redeemFailed = !redeemed) else it }
+            if (redeemed) {
+                recentBlocks.remove(target.packageName)
+                // The raised limit may open the app right away.
+                if (foregroundPackage == target.packageName) evaluate(target.packageName)
+            }
+        }
     }
 
     // endregion

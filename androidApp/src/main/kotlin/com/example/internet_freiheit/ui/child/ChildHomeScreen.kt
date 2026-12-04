@@ -1,5 +1,12 @@
 package com.example.internet_freiheit.ui.child
 
+import com.example.internet_freiheit.ui.common.UiMessageEffect
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.remember
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,14 +84,19 @@ fun ChildHomeRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val pinRequest by viewModel.pinRequest.collectAsStateWithLifecycle()
     val isChoosingDuration by viewModel.isChoosingAllowanceDuration.collectAsStateWithLifecycle()
+    val message by viewModel.messages.current.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    UiMessageEffect(message, snackbarHostState, viewModel.messages::shown)
 
     ChildHomeScreen(
         uiState = uiState,
+        snackbarHostState = snackbarHostState,
         onOpenParentArea = onOpenParentArea,
         onReportTaskDone = viewModel::reportTaskDone,
         onConfirmTaskNow = viewModel::requestTaskConfirmation,
         onRequestSpecialAllowance = viewModel::startSpecialAllowance,
         onRedeemReward = viewModel::redeem,
+        onRetry = viewModel::retry,
     )
     if (isChoosingDuration) {
         AllowanceDurationDialog(
@@ -119,8 +131,11 @@ fun ChildHomeScreen(
     onConfirmTaskNow: (TaskDayStatus) -> Unit,
     onRequestSpecialAllowance: () -> Unit,
     onRedeemReward: (Int) -> Unit,
+    onRetry: () -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
@@ -142,7 +157,12 @@ fun ChildHomeScreen(
             contentAlignment = Alignment.TopCenter,
         ) {
             if (uiState.isLoading) {
-                CircularProgressIndicator(Modifier.padding(top = 48.dp))
+                val loading = stringResource(R.string.child_loading)
+                CircularProgressIndicator(
+                    Modifier
+                        .padding(top = 48.dp)
+                        .semantics { contentDescription = loading },
+                )
                 return@Box
             }
             LazyColumn(
@@ -152,21 +172,24 @@ fun ChildHomeScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                if (uiState.loadFailed) item { LoadFailedCard(onRetry) }
                 val allowanceEnd = uiState.specialAllowanceEndsAtMillis
+                if (allowanceEnd != null) item { SpecialAllowanceCard(allowanceEnd) }
                 when {
-                    allowanceEnd != null -> item { SpecialAllowanceCard(allowanceEnd) }
-                    uiState.modes.isEmpty() -> item { FreeCard() }
-                    else -> items(uiState.modes, key = { it.mode }) { ModeCard(it) }
+                    uiState.loadFailed -> Unit
+                    uiState.modes.isNotEmpty() -> items(uiState.modes, key = { it.mode }) { ModeCard(it) }
+                    uiState.openRequiredTasks > 0 -> item { TasksPendingCard(uiState.openRequiredTasks) }
+                    allowanceEnd == null -> item { FreeCard() }
                 }
                 if (uiState.tasks.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.child_section_tasks)) }
-                    item { TasksCard(uiState.tasks, onReportTaskDone, onConfirmTaskNow) }
+                    item { TasksCard(uiState.tasks, uiState.busyTaskIds, onReportTaskDone, onConfirmTaskNow) }
                 }
                 if (uiState.hasTasks || uiState.rewardBalanceMinutes > 0) {
                     item { SectionTitle(stringResource(R.string.child_section_rewards)) }
-                    item { RewardsCard(uiState.streak, uiState.rewardBalanceMinutes, onRedeemReward) }
+                    item { RewardsCard(uiState.streak, uiState.rewardBalanceMinutes, uiState.isRedeeming, onRedeemReward) }
                 }
-                if (!uiState.isDeviceLocked) {
+                if (!uiState.isDeviceLocked && !uiState.loadFailed) {
                     item { SectionTitle(stringResource(R.string.child_section_time)) }
                     if (uiState.restrictedApps.isEmpty()) {
                         item {
@@ -205,6 +228,33 @@ fun ChildHomeScreen(
 }
 
 @Composable
+private fun LoadFailedCard(onRetry: () -> Unit) {
+    SectionCard(
+        icon = Icons.Outlined.ErrorOutline,
+        title = stringResource(R.string.child_load_failed_title),
+        subtitle = stringResource(R.string.child_load_failed_body),
+        iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+        iconContentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        FilledTonalButton(onClick = onRetry, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.action_retry))
+        }
+    }
+}
+
+@Composable
+private fun TasksPendingCard(openCount: Int) {
+    val colors = InternetFreiheitThemeExtras.statusColors
+    SectionCard(
+        icon = Icons.Outlined.TaskAlt,
+        title = stringResource(R.string.block_title_tasks),
+        subtitle = pluralStringResource(R.plurals.block_body_tasks, openCount, openCount),
+        iconContainerColor = colors.limitedContainer,
+        iconContentColor = colors.onLimitedContainer,
+    )
+}
+
+@Composable
 private fun FreeCard() {
     val colors = InternetFreiheitThemeExtras.statusColors
     SectionCard(
@@ -231,6 +281,7 @@ private fun SpecialAllowanceCard(endsAtMillis: Long) {
 @Composable
 private fun TasksCard(
     tasks: List<TaskDayStatus>,
+    busyTaskIds: Set<Long>,
     onReportDone: (TaskDayStatus) -> Unit,
     onConfirmNow: (TaskDayStatus) -> Unit,
 ) {
@@ -238,6 +289,13 @@ private fun TasksCard(
     ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(vertical = 8.dp)) {
             tasks.forEach { status ->
+                val statusText = stringResource(
+                    when {
+                        status.isDone -> R.string.child_task_confirmed
+                        status.isRequested -> R.string.child_task_requested
+                        else -> R.string.child_task_open
+                    },
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -246,7 +304,7 @@ private fun TasksCard(
                 ) {
                     Icon(
                         imageVector = if (status.isDone) Icons.Outlined.TaskAlt else Icons.Outlined.RadioButtonUnchecked,
-                        contentDescription = null,
+                        contentDescription = statusText,
                         tint = if (status.isDone) colors.allowed else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.size(14.dp))
@@ -271,20 +329,33 @@ private fun TasksCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else if (status.isRequested) {
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = stringResource(R.string.child_task_requested),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            TextButton(onClick = { onConfirmNow(status) }) {
-                                Text(stringResource(R.string.child_task_confirm_now))
-                            }
-                        }
+                        Text(
+                            text = stringResource(R.string.child_task_requested),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     } else {
-                        FilledTonalButton(onClick = { onReportDone(status) }) {
+                        val doneLabel = stringResource(R.string.child_task_report_done_for, status.task.title)
+                        FilledTonalButton(
+                            onClick = { onReportDone(status) },
+                            enabled = status.task.id !in busyTaskIds,
+                            modifier = Modifier.semantics { contentDescription = doneLabel },
+                        ) {
                             Text(stringResource(R.string.child_task_report_done))
                         }
+                    }
+                }
+                if (status.isRequested && !status.isDone) {
+                    // Below the title, so a long label never squeezes the task name.
+                    val confirmLabel = stringResource(R.string.child_task_confirm_now_for, status.task.title)
+                    TextButton(
+                        onClick = { onConfirmNow(status) },
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .padding(end = 8.dp)
+                            .semantics { contentDescription = confirmLabel },
+                    ) {
+                        Text(stringResource(R.string.child_task_confirm_now))
                     }
                 }
             }
@@ -302,7 +373,7 @@ private fun TasksCard(
 
 /** Task streak and the reward account with redeem buttons. */
 @Composable
-private fun RewardsCard(streak: TaskStreak, balanceMinutes: Int, onRedeem: (Int) -> Unit) {
+private fun RewardsCard(streak: TaskStreak, balanceMinutes: Int, isRedeeming: Boolean, onRedeem: (Int) -> Unit) {
     val colors = InternetFreiheitThemeExtras.statusColors
     val streakText = when {
         streak.bonusMinutesToday > 0 -> stringResource(R.string.child_streak_bonus_active, streak.bonusMinutesToday)
@@ -329,9 +400,18 @@ private fun RewardsCard(streak: TaskStreak, balanceMinutes: Int, onRedeem: (Int)
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val smallest = RewardPolicy.REDEEM_OPTIONS_MINUTES.min()
+        if (balanceMinutes < smallest) {
+            // Explains why the buttons below are greyed out.
+            Text(
+                text = stringResource(R.string.block_reward_too_little, smallest, smallest - balanceMinutes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
             RewardPolicy.REDEEM_OPTIONS_MINUTES.forEach { minutes ->
-                FilledTonalButton(onClick = { onRedeem(minutes) }, enabled = balanceMinutes >= minutes) {
+                FilledTonalButton(onClick = { onRedeem(minutes) }, enabled = balanceMinutes >= minutes && !isRedeeming) {
                     Text(stringResource(R.string.child_reward_redeem, minutes))
                 }
             }
