@@ -1,5 +1,11 @@
 package com.example.internet_freiheit.ui.parent
 
+import com.example.internet_freiheit.ui.common.LocalSnackbarHostState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -58,8 +64,12 @@ fun ParentAreaRoute(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(ParentTab.OVERVIEW) }
     val haptic = LocalHapticFeedback.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    // Back leads to the overview first instead of leaving the parent area from any tab.
+    BackHandler(enabled = selectedTab != ParentTab.OVERVIEW) { selectedTab = ParentTab.OVERVIEW }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(selectedTab.titleRes)) },
@@ -94,6 +104,7 @@ fun ParentAreaRoute(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -110,6 +121,7 @@ fun ParentAreaRoute(
                     ParentTab.PROTECTION -> ProtectionTab(onChangePin = onChangePin)
                     ParentTab.LOG -> TamperLogTab()
                 }
+            }
             }
         }
     }

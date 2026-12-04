@@ -1,5 +1,7 @@
 package com.example.internet_freiheit.ui.parent.apps
 
+import kotlinx.coroutines.CancellationException
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.internet_freiheit.domain.engine.DefaultRules
@@ -18,7 +20,8 @@ import kotlinx.coroutines.launch
 import com.example.internet_freiheit.ui.common.WhileUiSubscribed
 import javax.inject.Inject
 
-enum class AppFilter { ALL, BLOCKED, ALLOWED, SYSTEM }
+/** List filters, each matching exactly the status shown on the rows. */
+enum class AppFilter { ALL, BLOCKED, LIMITED, FREE, SYSTEM }
 
 data class AppListItemUi(
     val packageName: String,
@@ -31,6 +34,8 @@ data class AppListItemUi(
 
 data class AppListUiState(
     val isLoading: Boolean = true,
+    /** The installed apps could not be read; the screen offers to try again. */
+    val loadFailed: Boolean = false,
     val query: String = "",
     val filter: AppFilter = AppFilter.ALL,
     val items: List<AppListItemUi> = emptyList(),
@@ -45,6 +50,7 @@ class AppListViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val apps = MutableStateFlow<List<InstalledApp>?>(null)
+    private val loadFailed = MutableStateFlow(false)
     private val usage = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val query = MutableStateFlow("")
     private val filter = MutableStateFlow(AppFilter.ALL)
@@ -53,11 +59,10 @@ class AppListViewModel @Inject constructor(
         apps,
         ruleRepository.observeRules(),
         usage,
-        query,
-        filter,
-    ) { installed, rules, usageMap, currentQuery, currentFilter ->
+        combine(query, filter, loadFailed, ::Triple),
+    ) { installed, rules, usageMap, (currentQuery, currentFilter, failed) ->
         if (installed == null) {
-            AppListUiState(isLoading = true, query = currentQuery, filter = currentFilter)
+            AppListUiState(isLoading = !failed, loadFailed = failed, query = currentQuery, filter = currentFilter)
         } else {
             val rulesByPackage = rules.associateBy { it.packageName }
             val now = clock.currentTimeMillis()
@@ -80,7 +85,8 @@ class AppListViewModel @Inject constructor(
                     val visible = when (currentFilter) {
                         AppFilter.ALL -> true
                         AppFilter.BLOCKED -> item.status == AppStatus.BLOCKED
-                        AppFilter.ALLOWED -> item.status != AppStatus.BLOCKED
+                        AppFilter.LIMITED -> item.status == AppStatus.LIMITED
+                        AppFilter.FREE -> item.status in FREE_STATUSES
                         AppFilter.SYSTEM -> app.isSystemApp
                     }
                     item.takeIf { visible }
@@ -89,15 +95,25 @@ class AppListViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, WhileUiSubscribed, AppListUiState())
 
-    init {
-        refresh()
-    }
-
+    /** Called on every resume of the screen, which also covers the first load. */
     fun refresh() {
         viewModelScope.launch {
-            apps.value = installedApps.getLaunchableApps(forceRefresh = true)
-            usage.value = usageRepository.usageTodayMillis()
+            try {
+                apps.value = installedApps.getLaunchableApps(forceRefresh = true)
+                loadFailed.value = false
+                usage.value = usageRepository.usageTodayMillis()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Loading apps failed", e)
+                if (apps.value == null) loadFailed.value = true
+            }
         }
+    }
+
+    private companion object {
+        const val TAG = "AppList"
+        val FREE_STATUSES = setOf(AppStatus.ALLOWED, AppStatus.ALWAYS_ALLOWED, AppStatus.ESSENTIAL)
     }
 
     fun onQueryChange(value: String) {

@@ -1,5 +1,9 @@
 package com.example.internet_freiheit.ui.parent.dashboard
 
+import com.example.internet_freiheit.domain.usecase.EndScheduledModeTodayUseCase
+import com.example.internet_freiheit.domain.usecase.ExtendQuickModeUseCase
+import com.example.internet_freiheit.ui.common.UiMessageQueue
+import com.example.internet_freiheit.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.internet_freiheit.domain.engine.QuickModeEvaluator
@@ -44,6 +48,8 @@ data class QuickModeUi(
     val mode: QuickMode,
     val isActive: Boolean,
     val isManuallyActive: Boolean,
+    /** Active because of its schedule; can be ended for tonight without changing the schedule. */
+    val isScheduledActive: Boolean = false,
     val remainingMillis: Long?,
     val scheduledEndMinuteOfDay: Int?,
     val schedule: TimeWindow?,
@@ -80,6 +86,8 @@ data class DashboardToday(
     val specialAllowanceEndsAtMillis: Long? = null,
     val tasksDue: Int = 0,
     val tasksDone: Int = 0,
+    /** Reported as done by the child and waiting for the parent's confirmation. */
+    val tasksWaiting: Int = 0,
 )
 
 data class DashboardUiState(
@@ -107,6 +115,8 @@ class DashboardViewModel @Inject constructor(
     private val installedApps: InstalledAppRepository,
     private val activateQuickMode: ActivateQuickModeUseCase,
     private val deactivateQuickMode: DeactivateQuickModeUseCase,
+    private val extendQuickMode: ExtendQuickModeUseCase,
+    private val endScheduledModeToday: EndScheduledModeTodayUseCase,
     private val updateSchedule: UpdateQuickModeScheduleUseCase,
     private val enforcement: EnforcementController,
     private val endSpecialAllowance: EndSpecialAllowanceUseCase,
@@ -118,6 +128,8 @@ class DashboardViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val protectionStatus = MutableStateFlow<ProtectionStatus?>(null)
+
+    val messages = UiMessageQueue()
     private val usageRefreshRequests = MutableStateFlow(0)
 
     /** Remaining times are shown in whole minutes, so a 10-second tick is precise enough. */
@@ -145,6 +157,7 @@ class DashboardViewModel @Inject constructor(
             specialAllowanceEndsAtMillis = allowanceEnd?.takeIf { it > clock.currentTimeMillis() },
             tasksDue = tasks.size,
             tasksDone = tasks.count { it.isDone },
+            tasksWaiting = tasks.count { it.isRequested && !it.isDone },
         )
     }
 
@@ -183,13 +196,36 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             activateQuickMode(mode, durationMillis)
             enforcement.refresh()
+            messages.show(R.string.mode_started_message, actionRes = R.string.action_undo, onAction = { stopMode(mode, announce = false) })
         }
     }
 
-    fun stopMode(mode: QuickMode) {
+    fun stopMode(mode: QuickMode) = stopMode(mode, announce = true)
+
+    private fun stopMode(mode: QuickMode, announce: Boolean) {
         viewModelScope.launch {
             deactivateQuickMode(mode)
             enforcement.refresh()
+            if (announce) messages.show(R.string.mode_stopped_message)
+        }
+    }
+
+    /** Adds time to a running mode in one step, so it never ends in between. */
+    fun extendMode(mode: QuickMode, extraMillis: Long) {
+        viewModelScope.launch {
+            if (extendQuickMode(mode, extraMillis)) {
+                enforcement.refresh()
+                messages.show(R.string.mode_extended_message, (extraMillis / MINUTE_MILLIS).toInt())
+            }
+        }
+    }
+
+    /** Ends tonight's scheduled bedtime; the schedule applies again next time. */
+    fun endModeToday(mode: QuickMode) {
+        viewModelScope.launch {
+            endScheduledModeToday(mode)
+            enforcement.refresh()
+            messages.show(R.string.mode_ended_today_message)
         }
     }
 
@@ -204,6 +240,7 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.update { it.copy(blockAllInternet = blocked) }
             enforcement.refresh()
+            messages.show(if (blocked) R.string.internet_blocked_message else R.string.internet_unblocked_message)
         }
     }
 
@@ -248,6 +285,7 @@ class DashboardViewModel @Inject constructor(
             mode = mode,
             isActive = active != null,
             isManuallyActive = active != null && active.scheduledEndMinuteOfDay == null,
+            isScheduledActive = active != null && active.scheduledEndMinuteOfDay != null,
             remainingMillis = active?.remainingMillis,
             scheduledEndMinuteOfDay = active?.scheduledEndMinuteOfDay,
             schedule = schedule,
@@ -256,6 +294,7 @@ class DashboardViewModel @Inject constructor(
     }
 
     private companion object {
+        const val MINUTE_MILLIS = 60_000L
         const val MODE_TICK_MILLIS = 10_000L
         const val USAGE_REFRESH_MILLIS = 60_000L
         const val WEEKLY_REFRESH_MILLIS = 15 * 60_000L

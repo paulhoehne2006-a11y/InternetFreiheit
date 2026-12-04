@@ -30,14 +30,21 @@ import androidx.compose.ui.unit.dp
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.TimeWindow
 
-/** Two-step picker for a daily window: first start, then end time. */
+/**
+ * Two-step picker for a daily window: first start, then end time. [validate] returns an error text
+ * for a window that cannot be used here; the dialog then stays open and explains why.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimeWindowDialog(
     initial: TimeWindow,
     onConfirm: (TimeWindow) -> Unit,
     onDismiss: () -> Unit,
+    validate: (TimeWindow) -> Int? = { window ->
+        if (window.startMinuteOfDay == window.endMinuteOfDay) R.string.time_window_error_empty else null
+    },
 ) {
+    var error by remember { mutableStateOf<Int?>(null) }
     var pickingEnd by rememberSaveable { mutableStateOf(false) }
     var startMinute by rememberSaveable { mutableIntStateOf(initial.startMinuteOfDay) }
     val initialEnd = initial.endMinuteOfDay % TimeWindow.MINUTES_PER_DAY
@@ -50,7 +57,16 @@ fun TimeWindowDialog(
             Text(stringResource(if (pickingEnd) R.string.time_window_pick_end else R.string.time_window_pick_start))
         },
         text = {
-            if (pickingEnd) TimePicker(state = endState) else TimePicker(state = startState)
+            Column {
+                if (pickingEnd) TimePicker(state = endState) else TimePicker(state = startState)
+                error?.let {
+                    Text(
+                        text = stringResource(it),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
         },
         confirmButton = {
             TextButton(
@@ -60,7 +76,9 @@ fun TimeWindowDialog(
                         pickingEnd = true
                     } else {
                         val end = endState.hour * 60 + endState.minute
-                        onConfirm(TimeWindow(startMinute, if (end == 0) TimeWindow.MINUTES_PER_DAY else end))
+                        val window = TimeWindow(startMinute, if (end == 0) TimeWindow.MINUTES_PER_DAY else end)
+                        error = validate(window)
+                        if (error == null) onConfirm(window)
                     }
                 },
             ) {
@@ -68,7 +86,15 @@ fun TimeWindowDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            if (pickingEnd) {
+                // Back to the start time instead of losing it.
+                TextButton(onClick = {
+                    pickingEnd = false
+                    error = null
+                }) { Text(stringResource(R.string.action_back)) }
+            } else {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
         },
     )
 }

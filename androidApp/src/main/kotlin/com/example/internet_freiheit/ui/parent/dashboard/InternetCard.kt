@@ -1,5 +1,10 @@
 package com.example.internet_freiheit.ui.parent.dashboard
 
+import com.example.internet_freiheit.ui.components.ConfirmDialog
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PublicOff
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +22,21 @@ import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
 internal fun InternetCard(uiState: DashboardUiState, onBlockAllInternetChange: (Boolean) -> Unit) {
     val haptic = LocalHapticFeedback.current
     val colors = InternetFreiheitThemeExtras.statusColors
+    var confirmBlock by remember { mutableStateOf(false) }
+    if (confirmBlock) {
+        // Cutting every app off the network is drastic, so it is never one accidental tap away.
+        ConfirmDialog(
+            title = stringResource(R.string.internet_block_all_confirm_title),
+            text = stringResource(R.string.internet_block_all_confirm_body),
+            confirmLabel = stringResource(R.string.internet_block_all_confirm),
+            onConfirm = {
+                confirmBlock = false
+                haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                onBlockAllInternetChange(true)
+            },
+            onDismiss = { confirmBlock = false },
+        )
+    }
     SectionCard(
         icon = Icons.Outlined.PublicOff,
         title = stringResource(R.string.internet_block_all),
@@ -27,8 +47,12 @@ internal fun InternetCard(uiState: DashboardUiState, onBlockAllInternetChange: (
             Switch(
                 checked = uiState.blockAllInternet,
                 onCheckedChange = { blocked ->
-                    haptic.performHapticFeedback(if (blocked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-                    onBlockAllInternetChange(blocked)
+                    if (blocked) {
+                        confirmBlock = true
+                    } else {
+                        haptic.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                        onBlockAllInternetChange(false)
+                    }
                 },
             )
         },

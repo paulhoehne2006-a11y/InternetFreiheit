@@ -1,5 +1,9 @@
 package com.example.internet_freiheit.ui.parent.dashboard
 
+import com.example.internet_freiheit.ui.common.UiMessageEffect
+import com.example.internet_freiheit.ui.common.LocalSnackbarHostState
+import com.example.internet_freiheit.ui.components.StatusBadge
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +53,8 @@ fun DashboardTab(
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val message by viewModel.messages.current.collectAsStateWithLifecycle()
+    UiMessageEffect(message, LocalSnackbarHostState.current, viewModel.messages::shown)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
     DashboardScreen(
@@ -60,6 +66,8 @@ fun DashboardTab(
         onOpenTasks = onOpenTasks,
         onStartMode = viewModel::startMode,
         onStopMode = viewModel::stopMode,
+        onExtendMode = viewModel::extendMode,
+        onEndModeToday = viewModel::endModeToday,
         onScheduleChange = viewModel::setSchedule,
         onBlockAllInternetChange = viewModel::setBlockAllInternet,
     )
@@ -77,6 +85,8 @@ fun DashboardScreen(
     onStopMode: (QuickMode) -> Unit,
     onScheduleChange: (QuickMode, Boolean, TimeWindow) -> Unit,
     onBlockAllInternetChange: (Boolean) -> Unit,
+    onExtendMode: (QuickMode, Long) -> Unit = { _, _ -> },
+    onEndModeToday: (QuickMode) -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -96,16 +106,18 @@ fun DashboardScreen(
             uiState.today.specialAllowanceEndsAtMillis?.let { endsAt ->
                 item { SpecialAllowanceCard(endsAt, onEndAllowance) }
             }
+            // Most frequent actions first: confirming tasks, then quick modes; reports below.
             item { SectionTitle(stringResource(R.string.dashboard_today)) }
             item { TasksSummaryCard(uiState.today, onOpenTasks) }
+            item { SectionTitle(stringResource(R.string.dashboard_quick_modes)) }
+            items(uiState.quickModes, key = { it.mode }) { mode ->
+                QuickModeCard(mode, onStartMode, onStopMode, onScheduleChange, onExtendMode, onEndModeToday)
+            }
+            item { SectionTitle(stringResource(R.string.dashboard_usage)) }
             item { UsageCard(uiState.usage, onOpenProtection, onOpenApp) }
             uiState.weeklyReport?.let { report ->
                 item { SectionTitle(stringResource(R.string.weekly_report_title)) }
                 item { WeeklyReportCard(report, onOpenApp) }
-            }
-            item { SectionTitle(stringResource(R.string.dashboard_quick_modes)) }
-            items(uiState.quickModes, key = { it.mode }) { mode ->
-                QuickModeCard(mode, onStartMode, onStopMode, onScheduleChange)
             }
             item { SectionTitle(stringResource(R.string.dashboard_internet)) }
             item { InternetCard(uiState, onBlockAllInternetChange) }
@@ -132,7 +144,7 @@ private fun ProtectionCompleteCard(onOpenProtection: () -> Unit) {
         subtitle = stringResource(R.string.dashboard_protection_complete_body),
         iconContainerColor = colors.allowedContainer,
         iconContentColor = colors.onAllowedContainer,
-        modifier = Modifier.clickable(onClick = onOpenProtection),
+        modifier = Modifier.clickable(role = Role.Button, onClick = onOpenProtection),
         trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
     )
 }
@@ -187,9 +199,18 @@ private fun TasksSummaryCard(today: DashboardToday, onOpenTasks: () -> Unit) {
         },
         iconContainerColor = if (allDone) colors.allowedContainer else colors.limitedContainer,
         iconContentColor = if (allDone) colors.onAllowedContainer else colors.onLimitedContainer,
-        modifier = Modifier.clickable(onClick = onOpenTasks),
+        modifier = Modifier.clickable(role = Role.Button, onClick = onOpenTasks),
         trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
-    )
+    ) {
+        if (today.tasksWaiting > 0) {
+            // The parents' most common job: the child is waiting for a confirmation.
+            StatusBadge(
+                text = pluralStringResource(R.plurals.dashboard_tasks_waiting, today.tasksWaiting, today.tasksWaiting),
+                containerColor = colors.limitedContainer,
+                contentColor = colors.onLimitedContainer,
+            )
+        }
+    }
 }
 
 @Composable
@@ -210,7 +231,7 @@ private fun WarningCard(warning: DashboardWarning, onOpenProtection: () -> Unit)
         subtitle = body,
         iconContainerColor = if (severe) colors.blockedContainer else colors.limitedContainer,
         iconContentColor = if (severe) colors.onBlockedContainer else colors.onLimitedContainer,
-        modifier = Modifier.clickable(onClick = onOpenProtection),
+        modifier = Modifier.clickable(role = Role.Button, onClick = onOpenProtection),
         trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
     )
 }

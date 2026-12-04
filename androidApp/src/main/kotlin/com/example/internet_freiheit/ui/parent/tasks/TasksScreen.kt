@@ -1,5 +1,8 @@
 package com.example.internet_freiheit.ui.parent.tasks
 
+import androidx.compose.ui.semantics.Role
+import com.example.internet_freiheit.ui.common.UiMessageEffect
+import com.example.internet_freiheit.ui.common.LocalSnackbarHostState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,6 +91,8 @@ private const val TITLE_MAX_LENGTH = 60
 @Composable
 fun TasksTab(viewModel: TasksViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val message by viewModel.messages.current.collectAsStateWithLifecycle()
+    UiMessageEffect(message, LocalSnackbarHostState.current, viewModel.messages::shown)
     var draft by remember { mutableStateOf<TaskDraft?>(null) }
     var pendingDelete by remember { mutableStateOf<ChoreTask?>(null) }
 
@@ -181,7 +186,7 @@ private fun TaskRow(
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onEdit(item.task) },
+            .clickable(role = Role.Button) { onEdit(item.task) },
         shape = MaterialTheme.shapes.large,
     ) {
         Row(
@@ -355,11 +360,17 @@ private fun TaskDialog(
             initial = window ?: TimeWindow.of(16, 0, 18, 0),
             onConfirm = { picked ->
                 showWindowPicker = false
-                // "Until 24:00" comes back as 00:00; a task window must stay within its day.
-                val fixed = if (picked.endMinuteOfDay == 0) picked.copy(endMinuteOfDay = TimeWindow.MINUTES_PER_DAY) else picked
-                if (!fixed.crossesMidnight && fixed.startMinuteOfDay != fixed.endMinuteOfDay) setWindow(fixed)
+                setWindow(picked)
             },
             onDismiss = { showWindowPicker = false },
+            // A task belongs to one day, so its window must not run past midnight.
+            validate = { picked ->
+                when {
+                    picked.startMinuteOfDay == picked.endMinuteOfDay -> R.string.time_window_error_empty
+                    picked.crossesMidnight -> R.string.time_window_error_task_midnight
+                    else -> null
+                }
+            },
         )
     }
 

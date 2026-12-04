@@ -131,9 +131,21 @@ private fun AppDetailContent(uiState: AppDetailUiState, rule: AppRule, actions: 
             }
         } else {
             item { WhitelistCard(rule, actions.onAlwaysAllowedChange) }
-            item { AccessCard(rule, actions) }
-            if (rule.accessMode != AccessMode.BLOCKED) {
-                item { DailyLimitCard(rule, actions.onDailyLimitChange, actions.onWeekendDailyLimitChange) }
+            if (rule.alwaysAllowed) {
+                // Access mode and limits have no effect on a whitelisted app, so they are not offered.
+                item {
+                    Text(
+                        text = stringResource(R.string.app_detail_always_allowed_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            } else {
+                item { AccessCard(rule, actions) }
+                if (rule.accessMode != AccessMode.BLOCKED) {
+                    item { DailyLimitCard(rule, actions.onDailyLimitChange, actions.onWeekendDailyLimitChange) }
+                }
             }
             item { InternetCard(rule, uiState.blockAllInternet, actions.onInternetBlockedChange) }
             item { CategoryCard(rule, actions.onCategoryChange) }

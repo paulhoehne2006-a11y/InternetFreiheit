@@ -116,7 +116,10 @@
     <string name="apps_search_clear">Suche löschen</string>
     <string name="apps_filter_all">Alle</string>
     <string name="apps_filter_blocked">Gesperrt</string>
-    <string name="apps_filter_allowed">Erlaubt</string>
+    <string name="app_detail_always_allowed_hint">Diese App ist immer erlaubt: Sperren, Zeitfenster, Tageslimits und Schnell-Modi gelten für sie nicht. Schalte „Immer erlaubt“ aus, um sie einzuschränken.</string>
+    <string name="apps_filter_limited">Eingeschränkt</string>
+    <string name="apps_filter_free">Frei</string>
+    <string name="apps_load_failed">Die Apps konnten nicht geladen werden.</string>
     <string name="apps_filter_system">System</string>
     <string name="apps_empty">Keine passenden Apps gefunden.</string>
     <string name="app_status_essential">Immer verfügbar</string>
@@ -566,4 +569,38 @@ Schlüssel: %2$s</string>
     <!-- Reset of unreadable protection data -->
     <string name="tamper_protected_data_reset">Schutzdaten waren unlesbar und wurden zurückgesetzt</string>
     <string name="setup_data_reset_notice">Die gespeicherte Eltern-PIN und die Schutzeinstellungen konnten nicht gelesen werden und wurden zurückgesetzt. Bitte richte alles neu ein. Im Protokoll ist das vermerkt.</string>
+
+    <!-- Parent area feedback -->
+    <string name="action_undo">Rückgängig</string>
+    <string name="dashboard_usage">Bildschirmzeit</string>
+    <plurals name="dashboard_tasks_waiting">
+        <item quantity="one">%1$d Aufgabe wartet auf deine Bestätigung</item>
+        <item quantity="other">%1$d Aufgaben warten auf deine Bestätigung</item>
+    </plurals>
+    <string name="mode_started_message">Modus gestartet.</string>
+    <string name="mode_stopped_message">Modus beendet.</string>
+    <string name="mode_extended_message">Um %1$d Minuten verlängert.</string>
+    <string name="mode_ended_today_message">Für heute beendet. Der Zeitplan gilt ab dem nächsten Mal wieder.</string>
+    <string name="mode_end_today">Heute beenden</string>
+    <string name="mode_extend">+%1$d Min</string>
+    <string name="mode_bedtime_change_times">%1$s · ändern</string>
+    <string name="internet_block_all_confirm_title">Gesamtes Internet sperren?</string>
+    <string name="internet_block_all_confirm_body">Alle Apps außer den immer erlaubten sind sofort offline – auch Messenger und Lern-Apps. Du kannst es hier jederzeit wieder ausschalten.</string>
+    <string name="internet_block_all_confirm">Internet sperren</string>
+    <string name="internet_blocked_message">Internet gesperrt.</string>
+    <string name="internet_unblocked_message">Internet wieder frei.</string>
+    <string name="time_window_error_empty">Beginn und Ende sind gleich. Bitte wähle ein anderes Ende.</string>
+    <string name="time_window_error_task_midnight">Eine Aufgabe gilt für einen Tag: Das Ende muss nach dem Beginn liegen, nicht nach Mitternacht.</string>
+    <string name="task_saved_message">Aufgabe gespeichert.</string>
+    <string name="task_deleted_message">Aufgabe gelöscht.</string>
+    <string name="task_confirmed_message">Bestätigt.</string>
+    <string name="task_unconfirmed_message">Bestätigung zurückgenommen.</string>
+    <string name="action_failed_message">Das hat nicht geklappt. Bitte erneut versuchen.</string>
+    <string name="protection_group_device">Geräteschutz</string>
+    <string name="protection_group_parents">Eltern-Zugang</string>
+    <string name="protection_group_child">Regeln fürs Kind</string>
+    <string name="protection_group_info">Gut zu wissen</string>
+    <string name="release_switch_title">Freigabe-Methode wechseln?</string>
+    <string name="release_switch_to_authenticator">Die bisherige Freigabe-PIN funktioniert danach nicht mehr. Dein Kind braucht dann den aktuellen Code aus deiner Authenticator-App.</string>
+    <string name="release_switch_to_pin">Der Authenticator funktioniert danach nicht mehr. Dein Kind braucht dann die neue Freigabe-PIN.</string>
 </resources>

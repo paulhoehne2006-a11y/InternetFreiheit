@@ -1,5 +1,7 @@
 package com.example.internet_freiheit.ui.parent.apps
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.TextButton
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -59,6 +61,7 @@ fun AppListTab(
         onQueryChange = viewModel::onQueryChange,
         onFilterChange = viewModel::onFilterChange,
         onOpenApp = onOpenApp,
+        onRetry = viewModel::refresh,
     )
 }
 
@@ -68,6 +71,7 @@ fun AppListScreen(
     onQueryChange: (String) -> Unit,
     onFilterChange: (AppFilter) -> Unit,
     onOpenApp: (String) -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -123,6 +127,14 @@ fun AppListScreen(
                 uiState.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
+                uiState.loadFailed -> Column(Modifier.padding(24.dp)) {
+                    Text(
+                        text = stringResource(R.string.apps_load_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                }
                 uiState.items.isEmpty() -> Text(
                     text = stringResource(R.string.apps_empty),
                     style = MaterialTheme.typography.bodyMedium,
@@ -151,7 +163,7 @@ private fun AppRow(item: AppListItemUi, onClick: () -> Unit, modifier: Modifier 
     ElevatedCard(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         shape = MaterialTheme.shapes.large,
     ) {
         Row(
@@ -191,6 +203,7 @@ private fun AppRow(item: AppListItemUi, onClick: () -> Unit, modifier: Modifier 
 private fun AppFilter.labelRes(): Int = when (this) {
     AppFilter.ALL -> R.string.apps_filter_all
     AppFilter.BLOCKED -> R.string.apps_filter_blocked
-    AppFilter.ALLOWED -> R.string.apps_filter_allowed
+    AppFilter.LIMITED -> R.string.apps_filter_limited
+    AppFilter.FREE -> R.string.apps_filter_free
     AppFilter.SYSTEM -> R.string.apps_filter_system
 }

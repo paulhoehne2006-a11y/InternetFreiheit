@@ -46,6 +46,8 @@ internal fun ReleasePinCard(
     val isConfigured = method != ReleaseMethod.NONE
     val colors = InternetFreiheitThemeExtras.statusColors
     var confirmRemove by remember { mutableStateOf(false) }
+    /** Switching between PIN and authenticator replaces the other one; asked once before. */
+    var pendingSwitch by remember { mutableStateOf<(() -> Unit)?>(null) }
     SectionCard(
         icon = Icons.Outlined.LockOpen,
         title = stringResource(R.string.release_pin_title),
@@ -71,10 +73,10 @@ internal fun ReleasePinCard(
             if (isConfigured) {
                 TextButton(onClick = { confirmRemove = true }) { Text(stringResource(R.string.release_pin_remove)) }
             }
-            FilledTonalButton(onClick = onSetPin) {
+            FilledTonalButton(onClick = { if (method == ReleaseMethod.AUTHENTICATOR) pendingSwitch = onSetPin else onSetPin() }) {
                 Text(stringResource(if (method == ReleaseMethod.PIN) R.string.release_pin_change else R.string.release_use_pin))
             }
-            FilledTonalButton(onClick = onSetUpAuthenticator) {
+            FilledTonalButton(onClick = { if (method == ReleaseMethod.PIN) pendingSwitch = onSetUpAuthenticator else onSetUpAuthenticator() }) {
                 Text(
                     stringResource(
                         if (method == ReleaseMethod.AUTHENTICATOR) R.string.release_authenticator_renew else R.string.release_use_authenticator,
@@ -82,6 +84,20 @@ internal fun ReleasePinCard(
                 )
             }
         }
+    }
+    pendingSwitch?.let { proceed ->
+        ConfirmDialog(
+            title = stringResource(R.string.release_switch_title),
+            text = stringResource(
+                if (method == ReleaseMethod.PIN) R.string.release_switch_to_authenticator else R.string.release_switch_to_pin,
+            ),
+            confirmLabel = stringResource(R.string.action_next),
+            onConfirm = {
+                pendingSwitch = null
+                proceed()
+            },
+            onDismiss = { pendingSwitch = null },
+        )
     }
     if (confirmRemove) {
         ConfirmDialog(

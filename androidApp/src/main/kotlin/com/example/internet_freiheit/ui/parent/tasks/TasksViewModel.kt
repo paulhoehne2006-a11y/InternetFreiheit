@@ -1,5 +1,9 @@
 package com.example.internet_freiheit.ui.parent.tasks
 
+import kotlinx.coroutines.CancellationException
+import com.example.internet_freiheit.ui.common.UiMessageQueue
+import com.example.internet_freiheit.R
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.internet_freiheit.domain.model.ChoreTask
@@ -86,18 +90,46 @@ class TasksViewModel @Inject constructor(
             createdAtMillis = if (draft.id == ChoreTask.NEW_ID) clock.currentTimeMillis() else draft.createdAtMillis,
             window = draft.window?.takeUnless { it.crossesMidnight },
         )
-        changeAndEnforce { saveTask(task) }
+        changeAndEnforce {
+            saveTask(task)
+            messages.show(R.string.task_saved_message)
+        }
     }
 
-    fun delete(taskId: Long) = changeAndEnforce { deleteTask(taskId) }
+    fun delete(taskId: Long) = changeAndEnforce {
+        deleteTask(taskId)
+        messages.show(R.string.task_deleted_message)
+    }
 
-    fun setDoneToday(taskId: Long, done: Boolean) = changeAndEnforce { setTaskDoneToday(taskId, done) }
+    fun setDoneToday(taskId: Long, done: Boolean) = changeAndEnforce {
+        setTaskDoneToday(taskId, done)
+        if (done) {
+            messages.show(R.string.task_confirmed_message, actionRes = R.string.action_undo, onAction = { undoDone(taskId) })
+        } else {
+            messages.show(R.string.task_unconfirmed_message)
+        }
+    }
+
+    private fun undoDone(taskId: Long) = changeAndEnforce { setTaskDoneToday(taskId, false) }
 
     /** Task changes can lock or unlock apps right away. */
     private fun changeAndEnforce(change: suspend () -> Unit) {
         viewModelScope.launch {
-            change()
+            try {
+                change()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Changing tasks failed", e)
+                messages.show(R.string.action_failed_message)
+            }
             enforcement.refresh()
         }
+    }
+
+    val messages = UiMessageQueue()
+
+    private companion object {
+        const val TAG = "Tasks"
     }
 }

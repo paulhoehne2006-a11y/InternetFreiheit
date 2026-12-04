@@ -1,5 +1,7 @@
 package com.example.internet_freiheit.ui.parent.protection
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +70,7 @@ fun ProtectionTab(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             val current = status
+            item { GroupTitle(stringResource(R.string.protection_group_device)) }
             if (current?.vpnLockdownEnabled == true) {
                 item {
                     val colors = InternetFreiheitThemeExtras.statusColors
@@ -93,21 +96,25 @@ fun ProtectionTab(
                     ProtectionItemCard(item, item.isGranted(current), onSetUp = { onSetUp(item) })
                 }
             }
-            item {
-                SectionCard(
-                    icon = Icons.Outlined.VpnKey,
-                    title = stringResource(R.string.protection_always_on_title),
-                    subtitle = stringResource(R.string.protection_always_on_body),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.onOpeningSystemScreen()
-                            context.openSystemScreen(Intent(Settings.ACTION_VPN_SETTINGS))
-                        },
-                        modifier = Modifier.align(Alignment.End),
-                    ) { Text(stringResource(R.string.protection_open_vpn_settings)) }
+            // The lockdown warning above already leads to the VPN settings.
+            if (current?.vpnLockdownEnabled != true) {
+                item {
+                    SectionCard(
+                        icon = Icons.Outlined.VpnKey,
+                        title = stringResource(R.string.protection_always_on_title),
+                        subtitle = stringResource(R.string.protection_always_on_body),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.onOpeningSystemScreen()
+                                context.openSystemScreen(Intent(Settings.ACTION_VPN_SETTINGS))
+                            },
+                            modifier = Modifier.align(Alignment.End),
+                        ) { Text(stringResource(R.string.protection_open_vpn_settings)) }
+                    }
                 }
             }
+            item { GroupTitle(stringResource(R.string.protection_group_parents)) }
             item {
                 SectionCard(
                     icon = Icons.Outlined.Password,
@@ -128,6 +135,7 @@ fun ProtectionTab(
                 )
             }
             item { RemoteControlSection() }
+            item { GroupTitle(stringResource(R.string.protection_group_child)) }
             item {
                 SectionCard(
                     icon = Icons.Outlined.SelfImprovement,
@@ -136,6 +144,7 @@ fun ProtectionTab(
                     trailing = { Switch(checked = breakReminderEnabled, onCheckedChange = viewModel::setBreakReminder) },
                 )
             }
+            item { GroupTitle(stringResource(R.string.protection_group_info)) }
             item {
                 SectionCard(
                     icon = Icons.Outlined.Info,
@@ -191,4 +200,16 @@ private fun ProtectionItemCard(item: ProtectionItem, granted: Boolean, onSetUp: 
             )
         }
     }
+}
+
+@Composable
+private fun GroupTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(top = 8.dp, start = 4.dp)
+            .semantics { heading() },
+    )
 }

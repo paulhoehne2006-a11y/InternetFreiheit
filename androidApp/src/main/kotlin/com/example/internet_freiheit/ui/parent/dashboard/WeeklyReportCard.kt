@@ -1,5 +1,6 @@
 package com.example.internet_freiheit.ui.parent.dashboard
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,7 +37,7 @@ internal fun WeeklyReportCard(report: WeeklyReport, onOpenApp: (String) -> Unit)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenApp(app.packageName) }
+                            .clickable(role = Role.Button) { onOpenApp(app.packageName) }
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

@@ -1,5 +1,6 @@
 package com.example.internet_freiheit.ui.parent.apps
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -269,7 +270,7 @@ internal fun CategoryCard(rule: AppRule, onChange: (AppCategory) -> Unit) {
             OutlinedCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = true },
+                    .clickable(role = Role.DropdownList) { expanded = true },
                 shape = MaterialTheme.shapes.medium,
             ) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

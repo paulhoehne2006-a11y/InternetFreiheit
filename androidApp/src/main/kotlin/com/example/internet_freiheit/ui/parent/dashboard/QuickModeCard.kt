@@ -1,5 +1,9 @@
 package com.example.internet_freiheit.ui.parent.dashboard
 
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +45,7 @@ import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
 
 private const val MINUTE = 60_000L
 private const val HOUR = 60 * MINUTE
+private val EXTEND_OPTIONS = listOf(15 * MINUTE, 30 * MINUTE)
 
 @Composable
 internal fun QuickModeCard(
@@ -48,6 +53,8 @@ internal fun QuickModeCard(
     onStartMode: (QuickMode, Long?) -> Unit,
     onStopMode: (QuickMode) -> Unit,
     onScheduleChange: (QuickMode, Boolean, TimeWindow) -> Unit,
+    onExtendMode: (QuickMode, Long) -> Unit = { _, _ -> },
+    onEndModeToday: (QuickMode) -> Unit = {},
 ) {
     val colors = InternetFreiheitThemeExtras.statusColors
     val haptic = LocalHapticFeedback.current
@@ -73,12 +80,11 @@ internal fun QuickModeCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.mode_bedtime_schedule), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        text = window.format(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { showScheduleDialog = true },
-                    )
+                    // A real button: large enough to hit and announced as such.
+                    TextButton(
+                        onClick = { showScheduleDialog = true },
+                        contentPadding = PaddingValues(horizontal = 0.dp),
+                    ) { Text(stringResource(R.string.mode_bedtime_change_times, window.format())) }
                 }
                 Switch(
                     checked = mode.isScheduleEnabled,
@@ -99,14 +105,31 @@ internal fun QuickModeCard(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             if (mode.isManuallyActive) {
+                if (mode.remainingMillis != null) {
+                    EXTEND_OPTIONS.forEach { extra ->
+                        FilledTonalButton(onClick = { onExtendMode(mode.mode, extra) }) {
+                            Text(stringResource(R.string.mode_extend, (extra / MINUTE).toInt()))
+                        }
+                    }
+                }
                 OutlinedButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                         onStopMode(mode.mode)
                     },
                 ) { Text(stringResource(R.string.mode_stop)) }
+            } else if (mode.isScheduledActive) {
+                OutlinedButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onEndModeToday(mode.mode)
+                    },
+                ) { Text(stringResource(R.string.mode_end_today)) }
             } else if (!mode.isActive) {
                 if (mode.mode == QuickMode.PUNISHMENT) {
                     Button(
