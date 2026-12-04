@@ -5,15 +5,31 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# kotlinx.serialization: the generated serializers of @Serializable classes are looked up
-# reflectively through their companion (stored security state, settings, navigation routes).
--keepattributes *Annotation*, InnerClasses
+# Strip verbose, debug and info logs from release builds.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+
+# kotlinx.serialization: keep reflection entry points for @Serializable types
+# (stored security state, settings, remote payloads, navigation routes) while
+# allowing class obfuscation where safe.
+-keepattributes *Annotation*, InnerClasses, Signature, EnclosingMethod
+-if @kotlinx.serialization.Serializable class com.example.internet_freiheit.**
+-keep,allowobfuscation,allowshrinking class <1>
 -keepclassmembers @kotlinx.serialization.Serializable class com.example.internet_freiheit.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
--keepclasseswithmembers class com.example.internet_freiheit.** {
+-keepclassmembers class com.example.internet_freiheit.**$Companion {
     kotlinx.serialization.KSerializer serializer(...);
+}
+
+# Enum resolved by name via PinSetupMode.valueOf(...) in navigation routes.
+-keep enum com.example.internet_freiheit.ui.navigation.PinSetupMode {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
 }
 
 # Components referenced from the manifest or system settings by name.
