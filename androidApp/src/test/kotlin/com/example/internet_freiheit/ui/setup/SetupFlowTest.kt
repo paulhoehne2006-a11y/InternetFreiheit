@@ -77,5 +77,7 @@ class SetupFlowTest {
         assertEquals(1, SetupFlow.stepNumber(SetupStep.Welcome))
         assertEquals(2, SetupFlow.stepNumber(SetupStep.Permission(ProtectionItem.ACCESSIBILITY)))
         assertEquals(SetupFlow.STEP_COUNT, SetupFlow.stepNumber(SetupStep.Done))
+        // The last permission is not yet the end.
+        assertEquals(SetupFlow.STEP_COUNT - 1, SetupFlow.stepNumber(SetupStep.Permission(ProtectionItem.entries.last())))
     }
 }

@@ -68,6 +68,19 @@ enum class ProtectionItem(
     ),
 }
 
+/** Where to find the switch in Android's settings once the button opened them. */
+@get:StringRes
+val ProtectionItem.howToRes: Int
+    get() = when (this) {
+        ProtectionItem.ACCESSIBILITY -> R.string.protection_howto_accessibility
+        ProtectionItem.USAGE_ACCESS -> R.string.protection_howto_usage
+        ProtectionItem.OVERLAY -> R.string.protection_howto_overlay
+        ProtectionItem.NOTIFICATIONS -> R.string.protection_howto_notifications
+        ProtectionItem.BATTERY -> R.string.protection_howto_battery
+        ProtectionItem.VPN -> R.string.protection_howto_vpn
+        ProtectionItem.DEVICE_ADMIN -> R.string.protection_howto_device_admin
+    }
+
 /** Kept out of the enum so the setup flow logic stays free of Compose types. */
 val ProtectionItem.icon: ImageVector
     get() = when (this) {

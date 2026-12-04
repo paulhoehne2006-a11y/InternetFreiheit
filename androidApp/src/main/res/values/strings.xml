@@ -603,4 +603,12 @@ Schlüssel: %2$s</string>
     <string name="release_switch_title">Freigabe-Methode wechseln?</string>
     <string name="release_switch_to_authenticator">Die bisherige Freigabe-PIN funktioniert danach nicht mehr. Dein Kind braucht dann den aktuellen Code aus deiner Authenticator-App.</string>
     <string name="release_switch_to_pin">Der Authenticator funktioniert danach nicht mehr. Dein Kind braucht dann die neue Freigabe-PIN.</string>
+    <string name="pin_entered_digits">%1$d von %2$d Ziffern eingegeben</string>
+    <string name="protection_howto_accessibility">So geht’s: In der Liste „Installierte Apps“ (oder „Heruntergeladene Apps“) auf „InternetFreiheit Wächter“ tippen, den Schalter einschalten und bestätigen.</string>
+    <string name="protection_howto_usage">So geht’s: In der Liste „InternetFreiheit“ antippen und „Zugriff auf Nutzungsdaten erlauben“ einschalten.</string>
+    <string name="protection_howto_overlay">So geht’s: „Über anderen Apps einblenden“ für InternetFreiheit einschalten und mit Zurück hierher wechseln.</string>
+    <string name="protection_howto_notifications">So geht’s: Im Dialog „Zulassen“ tippen. Falls kein Dialog kommt, in den App-Einstellungen „Benachrichtigungen“ einschalten.</string>
+    <string name="protection_howto_battery">So geht’s: Im Dialog „Zulassen“ tippen, damit Android den Schutz nicht im Hintergrund beendet.</string>
+    <string name="protection_howto_vpn">So geht’s: Im Dialog „OK“ tippen. Es wird kein Datenverkehr ins Internet umgeleitet – der VPN bleibt auf dem Gerät.</string>
+    <string name="protection_howto_device_admin">So geht’s: Unten auf „Diese Geräteverwaltungs-App aktivieren“ tippen. Danach lässt sich die App nur mit Eltern-PIN entfernen.</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.example.internet_freiheit.ui.setup
 
+import com.example.internet_freiheit.ui.permissions.howToRes
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -267,6 +268,7 @@ private fun PermissionStep(
                     contentColor = if (item.isRequired) colors.onLimitedContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (item.isRequired) HintText(stringResource(R.string.setup_required_hint))
+                HintText(stringResource(item.howToRes))
                 if (item == ProtectionItem.ACCESSIBILITY) HintText(stringResource(R.string.protection_accessibility_restricted_hint))
             }
         },

@@ -14,8 +14,8 @@ sealed interface SetupStep {
 
 /** Step order and rules of the setup assistant, free of Android dependencies. */
 object SetupFlow {
-    /** The PIN counts as the first step, the summary is not counted. */
-    val STEP_COUNT = ProtectionItem.entries.size + 1
+    /** PIN, one step per permission and the summary: the bar is only full once everything is done. */
+    val STEP_COUNT = ProtectionItem.entries.size + 2
 
     /** Without a PIN the assistant starts at the beginning, otherwise at the first missing permission. */
     fun initialStep(pinConfigured: Boolean, status: ProtectionStatus): SetupStep = when {

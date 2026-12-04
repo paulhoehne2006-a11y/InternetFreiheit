@@ -1,5 +1,7 @@
 package com.example.internet_freiheit.ui.components
 
+import com.example.internet_freiheit.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -100,7 +102,7 @@ fun PinEntryLayout(
                     filled = filledDigits,
                     errorEventId = errorEventId,
                     isError = isMessageError && message != null,
-                    contentDescription = "$filledDigits / $digitCount",
+                    contentDescription = stringResource(R.string.pin_entered_digits, filledDigits, digitCount),
                 )
                 Box(
                     modifier = Modifier
