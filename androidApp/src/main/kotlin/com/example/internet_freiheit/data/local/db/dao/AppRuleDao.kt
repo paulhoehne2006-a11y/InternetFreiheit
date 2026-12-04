@@ -11,6 +11,9 @@ interface AppRuleDao {
     @Query("SELECT * FROM app_rules ORDER BY package_name")
     fun observeAll(): Flow<List<AppRuleEntity>>
 
+    @Query("SELECT * FROM app_rules ORDER BY package_name")
+    suspend fun getAll(): List<AppRuleEntity>
+
     @Query("SELECT * FROM app_rules WHERE package_name = :packageName")
     fun observe(packageName: String): Flow<AppRuleEntity?>
 

@@ -1,18 +1,23 @@
 package com.example.internet_freiheit.domain.model
 
+import java.net.URI
+import java.net.URISyntaxException
 import java.security.MessageDigest
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.Locale
 
 /** Pairing data shared with the parent's phone: where commands are posted and the signing secret. */
 data class RemoteConfig(
     /** ntfy.sh topic; anyone may post to it, so only signed commands are accepted. */
     val topic: String,
     val secret: String,
+    /** HTTPS base URL of the ntfy server (defaults to ntfy.sh). */
+    val serverUrl: String = RemoteControlPolicy.SERVER,
 ) {
     val publishUrl: String
-        get() = "${RemoteControlPolicy.SERVER}/$topic"
+        get() = "${serverUrl.trimEnd('/')}/$topic"
 }
 
 /** What a parent can do from afar. */
@@ -49,6 +54,7 @@ enum class RemoteConnection { OFF, CONNECTING, CONNECTED, OFFLINE }
 
 object RemoteControlPolicy {
     const val SERVER = "https://ntfy.sh"
+    const val MAX_SERVER_URL_LENGTH = 200
     const val VERSION = "v1"
 
     /** Commands older than this are ignored, e.g. when the child's phone was offline for long. */
@@ -70,6 +76,63 @@ object RemoteControlPolicy {
 
     /** In the order the shortcut's list shows them. */
     val WORDS = listOf(ALLOW, END_ALLOWANCE, LOCK, UNLOCK, LEARN, END_LEARNING, TEST)
+
+    /**
+     * Validates and normalizes an optional self-hosted ntfy server base URL.
+     *
+     * Accepts only `https://` URLs with a valid host, without credentials, query or fragment, at
+     * most [MAX_SERVER_URL_LENGTH] characters long, and returns the URL without a trailing slash.
+     */
+    fun normalizeServerUrl(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_SERVER_URL_LENGTH) return null
+        if (trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
+        if ('?' in trimmed || '#' in trimmed || '\\' in trimmed) return null
+
+        val uri = try {
+            URI(trimmed)
+        } catch (_: URISyntaxException) {
+            return null
+        }
+
+        if (uri.isOpaque || !uri.scheme.equals("https", ignoreCase = true)) return null
+        val rawAuthority = uri.rawAuthority ?: return null
+        if (rawAuthority.isEmpty() || '@' in rawAuthority || rawAuthority.endsWith(':')) return null
+        if (uri.rawUserInfo != null || uri.userInfo != null) return null
+        if (uri.rawQuery != null || uri.rawFragment != null) return null
+
+        val host = uri.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
+        if (!isValidHost(host)) return null
+
+        val port = uri.port
+        if (port != -1 && port !in 1..65535) return null
+
+        val rawPath = uri.rawPath.orEmpty()
+        if (".." in rawPath.split('/')) return null
+        val cleanPath = rawPath.trimEnd('/')
+        if ("//" in cleanPath) return null
+
+        val portPart = if (port != -1) ":$port" else ""
+        val normalized = "https://$host$portPart$cleanPath"
+        return normalized.takeIf { it.length <= MAX_SERVER_URL_LENGTH }
+    }
+
+    private fun isValidHost(host: String): Boolean {
+        if (host.startsWith('[') && host.endsWith(']')) {
+            val inner = host.substring(1, host.length - 1)
+            return inner.isNotEmpty() && inner.all { it in '0'..'9' || it in 'a'..'f' || it == ':' || it == '.' }
+        }
+        if (host.startsWith('.') || host.endsWith('.') || ".." in host) return false
+        return host.split('.').all { label ->
+            label.isNotEmpty() &&
+                label.length <= 63 &&
+                isAsciiAlphaNum(label.first()) &&
+                isAsciiAlphaNum(label.last()) &&
+                label.all { isAsciiAlphaNum(it) || it == '-' }
+        }
+    }
+
+    private fun isAsciiAlphaNum(c: Char): Boolean = c in 'a'..'z' || c in '0'..'9'
 }
 
 /**

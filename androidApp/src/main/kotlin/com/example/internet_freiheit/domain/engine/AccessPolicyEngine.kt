@@ -34,6 +34,22 @@ data class AccessContext(
     /** Combined usage today across all non-essential apps in [rule]'s category. */
     val categoryUsedTodayMillis: Long = 0L,
 ) {
+    init {
+        require(allowanceRemainingMillis >= 0L) {
+            "allowanceRemainingMillis must be >= 0: $allowanceRemainingMillis"
+        }
+        require(usedTodayMillis >= 0L) { "usedTodayMillis must be >= 0: $usedTodayMillis" }
+        require(deviceAllowanceRemainingMillis >= 0L) {
+            "deviceAllowanceRemainingMillis must be >= 0: $deviceAllowanceRemainingMillis"
+        }
+        require(categoryDailyLimitMinutes == null || categoryDailyLimitMinutes in 0..TimeWindow.MINUTES_PER_DAY) {
+            "categoryDailyLimitMinutes out of range: $categoryDailyLimitMinutes"
+        }
+        require(categoryUsedTodayMillis >= 0L) {
+            "categoryUsedTodayMillis must be >= 0: $categoryUsedTodayMillis"
+        }
+    }
+
     val hasTemporaryAllowance: Boolean
         get() = allowanceRemainingMillis > 0L
 

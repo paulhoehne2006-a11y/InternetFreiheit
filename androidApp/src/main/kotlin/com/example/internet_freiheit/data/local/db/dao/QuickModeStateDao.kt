@@ -12,6 +12,9 @@ interface QuickModeStateDao {
     @Query("SELECT * FROM quick_mode_states")
     fun observeAll(): Flow<List<QuickModeStateEntity>>
 
+    @Query("SELECT * FROM quick_mode_states")
+    suspend fun getAll(): List<QuickModeStateEntity>
+
     @Query("SELECT * FROM quick_mode_states WHERE mode = :mode")
     suspend fun get(mode: QuickMode): QuickModeStateEntity?
 

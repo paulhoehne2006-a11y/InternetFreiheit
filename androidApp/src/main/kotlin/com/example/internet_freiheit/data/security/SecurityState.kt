@@ -30,6 +30,8 @@ data class SecurityState(
     val remoteTopic: String? = null,
     /** Signing secret shared with the parent's phone. */
     val remoteSecret: String? = null,
+    /** Optional custom HTTPS ntfy server base URL; null uses the default server. */
+    val remoteServerUrl: String? = null,
     /** Timestamp (epoch seconds) of the last accepted remote command, against replays. */
     val remoteLastTimestamp: Long = 0L,
     /** Last ntfy message id seen, to fetch missed messages after a reconnect. */

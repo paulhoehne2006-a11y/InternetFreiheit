@@ -97,6 +97,14 @@ data class TaskEffect(
     /** Time until a window of an open required task starts or ends, which changes [openRequiredCount]. */
     val changesInMillis: Long? = null,
 ) {
+    init {
+        require(openRequiredCount >= 0) { "openRequiredCount must be >= 0: $openRequiredCount" }
+        require(bonusMinutes >= 0) { "bonusMinutes must be >= 0: $bonusMinutes" }
+        require(changesInMillis == null || changesInMillis >= 0L) {
+            "changesInMillis must be >= 0: $changesInMillis"
+        }
+    }
+
     companion object {
         val NONE = TaskEffect(openRequiredCount = 0, bonusMinutes = 0)
     }

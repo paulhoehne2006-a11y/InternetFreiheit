@@ -1,5 +1,7 @@
 package com.example.internet_freiheit.data.security
 
+import com.example.internet_freiheit.di.DefaultDispatcher
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
@@ -11,7 +13,10 @@ import javax.inject.Singleton
 
 /** Salted, iterated SHA-256 (PBKDF2-HMAC-SHA256) hashing for parent PIN and recovery code. */
 @Singleton
-class PinHasher @Inject constructor() {
+class PinHasher @Inject constructor(
+    @param:DefaultDispatcher private val dispatcher: CoroutineDispatcher,
+) {
+    constructor() : this(Dispatchers.Default)
 
     private val secureRandom = SecureRandom()
 
@@ -20,7 +25,7 @@ class PinHasher @Inject constructor() {
     fun generateDigits(length: Int): String =
         buildString(length) { repeat(length) { append(secureRandom.nextInt(10)) } }
 
-    suspend fun hash(secret: String, salt: ByteArray): ByteArray = withContext(Dispatchers.Default) {
+    suspend fun hash(secret: String, salt: ByteArray): ByteArray = withContext(dispatcher) {
         val chars = secret.toCharArray()
         val spec = PBEKeySpec(chars, salt, ITERATIONS, KEY_LENGTH_BITS)
         try {

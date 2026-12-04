@@ -5,6 +5,7 @@ import com.example.internet_freiheit.domain.time.ClockSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,7 +55,11 @@ class ParentSessionRepositoryImpl @Inject constructor(
     override fun hasSettingsAccess(): Boolean = clock.elapsedRealtime() <= settingsAccessUntil
 
     override fun grantAppAllowance(packageName: String, durationMillis: Long) {
-        appAllowances[packageName] = clock.elapsedRealtime() + durationMillis
+        if (durationMillis <= 0L) return
+        val proposedEndsAt = clock.elapsedRealtime() + durationMillis
+        appAllowances.merge(packageName, proposedEndsAt) { existingEndsAt, proposed ->
+            maxOf(existingEndsAt, proposed)
+        }
     }
 
     override fun endAppAllowances() {
@@ -73,7 +78,11 @@ class ParentSessionRepositoryImpl @Inject constructor(
     override val deviceAllowanceEndsAt: StateFlow<Long?> = _deviceAllowanceEndsAt.asStateFlow()
 
     override fun grantDeviceAllowance(durationMillis: Long) {
-        _deviceAllowanceEndsAt.value = clock.elapsedRealtime() + durationMillis
+        if (durationMillis <= 0L) return
+        val proposedEndsAt = clock.elapsedRealtime() + durationMillis
+        _deviceAllowanceEndsAt.update { existingEndsAt ->
+            if (existingEndsAt != null) maxOf(existingEndsAt, proposedEndsAt) else proposedEndsAt
+        }
     }
 
     override fun endDeviceAllowance() {

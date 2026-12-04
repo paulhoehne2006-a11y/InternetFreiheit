@@ -41,6 +41,8 @@ data class BlockOverlayState(
     val isRedeeming: Boolean = false,
     /** Redeeming did not work (e.g. the balance changed meanwhile). */
     val redeemFailed: Boolean = false,
+    /** Minutes just redeemed when the overlay stays open because another rule still blocks the app. */
+    val redeemSucceededMinutes: Int? = null,
 ) {
     /** A special allowance lifts only time-based rules; it cannot help against these. */
     val specialAllowanceHelps: Boolean

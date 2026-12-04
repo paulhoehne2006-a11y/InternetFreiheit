@@ -28,8 +28,18 @@ class BreakTracker @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private class Policy(
+        val enabled: Boolean,
+        val useMillis: Long,
+        val breakMillis: Long,
+    )
+
     @Volatile
-    private var enabled = false
+    private var policy = Policy(
+        enabled = false,
+        useMillis = BreakPolicy.USE_MILLIS,
+        breakMillis = BreakPolicy.BREAK_MILLIS,
+    )
 
     @Volatile
     private var sessionStart: Long? = null
@@ -39,15 +49,32 @@ class BreakTracker @Inject constructor(
 
     init {
         stateStore.readBreakSnapshot()?.let { snapshot ->
-            val restored = BreakPolicy.restore(snapshot, clock.bootCount(), clock.elapsedRealtime(), clock.currentTimeMillis())
+            val current = policy
+            val restored = BreakPolicy.restore(
+                snapshot = snapshot,
+                bootCount = clock.bootCount(),
+                nowElapsed = clock.elapsedRealtime(),
+                nowWall = clock.currentTimeMillis(),
+                useMillis = current.useMillis,
+                breakMillis = current.breakMillis,
+            )
             sessionStart = restored.sessionStartElapsed
             screenOffAt = restored.screenOffElapsed
         }
         scope.launch {
             screenState.interactive.collect { interactive ->
                 val now = clock.elapsedRealtime()
+                val current = policy
                 if (interactive) {
-                    if (BreakPolicy.shouldResetSession(sessionStart, screenOffAt, now)) {
+                    if (
+                        BreakPolicy.shouldResetSession(
+                            sessionStartElapsed = sessionStart,
+                            screenOffElapsed = screenOffAt,
+                            nowElapsed = now,
+                            useMillis = current.useMillis,
+                            breakMillis = current.breakMillis,
+                        )
+                    ) {
                         sessionStart = now
                     }
                     screenOffAt = null
@@ -57,11 +84,30 @@ class BreakTracker @Inject constructor(
                 persist(now)
             }
         }
-        scope.launch { settings.settings.collect { enabled = it.breakReminderEnabled } }
+        scope.launch {
+            settings.settings.collect { currentSettings ->
+                policy = Policy(
+                    enabled = currentSettings.breakReminderEnabled,
+                    useMillis = currentSettings.breakUseMinutes * MILLIS_PER_MINUTE,
+                    breakMillis = currentSettings.breakDurationMinutes * MILLIS_PER_MINUTE,
+                )
+            }
+        }
     }
 
-    override fun stateIn(aheadMillis: Long): BreakState =
-        if (enabled) BreakPolicy.state(sessionStart, clock.elapsedRealtime() + aheadMillis) else BreakState.NONE
+    override fun stateIn(aheadMillis: Long): BreakState {
+        val current = policy
+        return if (current.enabled) {
+            BreakPolicy.state(
+                sessionStartElapsed = sessionStart,
+                nowElapsed = clock.elapsedRealtime() + aheadMillis,
+                useMillis = current.useMillis,
+                breakMillis = current.breakMillis,
+            )
+        } else {
+            BreakState.NONE
+        }
+    }
 
     private fun persist(nowElapsed: Long) {
         val toWall = clock.currentTimeMillis() - nowElapsed
@@ -76,5 +122,9 @@ class BreakTracker @Inject constructor(
                 screenOffWall = off?.let { it + toWall },
             ),
         )
+    }
+
+    private companion object {
+        const val MILLIS_PER_MINUTE = 60_000L
     }
 }

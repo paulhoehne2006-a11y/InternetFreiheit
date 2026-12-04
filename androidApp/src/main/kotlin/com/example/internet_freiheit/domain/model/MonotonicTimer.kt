@@ -14,25 +14,37 @@ data class MonotonicTimer(
     val anchorBootCount: Int,
 ) {
     init {
-        require(durationMillis >= 0) { "durationMillis must be >= 0" }
-        require(consumedMillis >= 0) { "consumedMillis must be >= 0" }
+        require(durationMillis >= 0L) { "durationMillis must be >= 0" }
+        require(consumedMillis >= 0L) { "consumedMillis must be >= 0" }
+        require(consumedMillis <= durationMillis) {
+            "consumedMillis ($consumedMillis) must be <= durationMillis ($durationMillis)"
+        }
+        require(anchorElapsedRealtime >= 0L) { "anchorElapsedRealtime must be >= 0" }
     }
 
     fun isSameBoot(nowElapsedRealtime: Long, bootCount: Int): Boolean =
         bootCount >= 0 && anchorBootCount >= 0 && bootCount == anchorBootCount && nowElapsedRealtime >= anchorElapsedRealtime
 
-    fun remainingMillis(nowElapsedRealtime: Long, bootCount: Int): Long =
-        (durationMillis - consumedMillis - sinceAnchor(nowElapsedRealtime, bootCount)).coerceAtLeast(0L)
+    fun remainingMillis(nowElapsedRealtime: Long, bootCount: Int): Long {
+        val remaining = durationMillis - consumedMillis
+        val delta = sinceAnchor(nowElapsedRealtime, bootCount)
+        return remaining - delta.coerceAtMost(remaining)
+    }
 
     fun isExpired(nowElapsedRealtime: Long, bootCount: Int): Boolean =
         remainingMillis(nowElapsedRealtime, bootCount) == 0L
 
     /** Folds the time since the anchor into [consumedMillis] and moves the anchor to now. */
-    fun checkpoint(nowElapsedRealtime: Long, bootCount: Int): MonotonicTimer = copy(
-        consumedMillis = (consumedMillis + sinceAnchor(nowElapsedRealtime, bootCount)).coerceAtMost(durationMillis),
-        anchorElapsedRealtime = nowElapsedRealtime,
-        anchorBootCount = bootCount,
-    )
+    fun checkpoint(nowElapsedRealtime: Long, bootCount: Int): MonotonicTimer {
+        val remaining = durationMillis - consumedMillis
+        val delta = sinceAnchor(nowElapsedRealtime, bootCount)
+        val added = delta.coerceAtMost(remaining)
+        return copy(
+            consumedMillis = consumedMillis + added,
+            anchorElapsedRealtime = nowElapsedRealtime,
+            anchorBootCount = bootCount,
+        )
+    }
 
     private fun sinceAnchor(nowElapsedRealtime: Long, bootCount: Int): Long =
         if (isSameBoot(nowElapsedRealtime, bootCount)) nowElapsedRealtime - anchorElapsedRealtime else 0L

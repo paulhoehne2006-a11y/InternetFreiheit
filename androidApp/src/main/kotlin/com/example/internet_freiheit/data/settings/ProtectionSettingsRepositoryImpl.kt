@@ -38,4 +38,14 @@ class ProtectionSettingsRepositoryImpl @Inject constructor(
             current.copy(categoryDailyLimitsMinutes = updated)
         }
     }
+
+    override suspend fun setBreakPolicy(useMinutes: Int, breakMinutes: Int) {
+        require(useMinutes in ProtectionSettings.MIN_BREAK_USE_MINUTES..ProtectionSettings.MAX_BREAK_USE_MINUTES) {
+            "useMinutes out of range: $useMinutes"
+        }
+        require(breakMinutes in ProtectionSettings.MIN_BREAK_DURATION_MINUTES..ProtectionSettings.MAX_BREAK_DURATION_MINUTES) {
+            "breakMinutes out of range: $breakMinutes"
+        }
+        update { it.copy(breakUseMinutes = useMinutes, breakDurationMinutes = breakMinutes) }
+    }
 }

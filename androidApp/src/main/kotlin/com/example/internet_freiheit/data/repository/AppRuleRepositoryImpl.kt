@@ -18,6 +18,8 @@ class AppRuleRepositoryImpl @Inject constructor(
     override fun observeRules(): Flow<List<AppRule>> =
         dao.observeAll().map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
 
+    override suspend fun getRules(): List<AppRule> = dao.getAll().map { it.toDomain() }
+
     override fun observeRule(packageName: String): Flow<AppRule?> =
         dao.observe(packageName).map { it?.toDomain() }.distinctUntilChanged()
 

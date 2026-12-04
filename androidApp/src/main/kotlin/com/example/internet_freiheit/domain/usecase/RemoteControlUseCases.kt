@@ -4,6 +4,7 @@ import com.example.internet_freiheit.domain.model.QuickMode
 import com.example.internet_freiheit.domain.model.RejectionThrottle
 import com.example.internet_freiheit.domain.model.RemoteCommand
 import com.example.internet_freiheit.domain.model.RemoteConfig
+import com.example.internet_freiheit.domain.model.RemoteControlPolicy
 import com.example.internet_freiheit.domain.model.RemoteParseResult
 import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
@@ -25,7 +26,15 @@ class ObserveRemoteConfigUseCase @Inject constructor(
 class EnableRemoteControlUseCase @Inject constructor(
     private val repository: RemoteControlRepository,
 ) {
-    suspend operator fun invoke(): RemoteConfig = repository.enable()
+    suspend operator fun invoke(serverUrl: String = RemoteControlPolicy.SERVER): RemoteConfig =
+        repository.enable(serverUrl)
+}
+
+/** Updates the HTTPS ntfy server URL of an active remote-control pairing. */
+class UpdateRemoteServerUrlUseCase @Inject constructor(
+    private val repository: RemoteControlRepository,
+) {
+    suspend operator fun invoke(serverUrl: String): RemoteConfig? = repository.updateServerUrl(serverUrl)
 }
 
 class DisableRemoteControlUseCase @Inject constructor(

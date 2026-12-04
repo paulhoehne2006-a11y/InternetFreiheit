@@ -1,5 +1,6 @@
 package com.example.internet_freiheit.domain.usecase
 
+import com.example.internet_freiheit.domain.model.ChoreTask
 import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
@@ -7,6 +8,8 @@ import com.example.internet_freiheit.domain.repository.TaskRepository
 import com.example.internet_freiheit.domain.repository.UsageRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.time.today
+import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -25,6 +28,8 @@ data class WeeklyReport(
     /** Wrong PINs, blocked settings, disabled protection and similar attempts. */
     val tamperAttempts: Int,
     val specialAllowances: Int,
+    /** Total number of task occurrences due across the 7-day window. */
+    val dueTasks: Int = 0,
 )
 
 class GetWeeklyReportUseCase @Inject constructor(
@@ -35,12 +40,15 @@ class GetWeeklyReportUseCase @Inject constructor(
     private val clock: ClockSource,
 ) {
     suspend operator fun invoke(): WeeklyReport {
-        val firstDay = clock.today().minusDays(DAYS - 1)
-        val start = firstDay.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val zone = ZoneId.systemDefault()
+        val today = clock.today()
+        val firstDay = today.minusDays(DAYS - 1)
+        val start = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
         val launchable = installedApps.getLaunchableApps().associateBy { it.packageName }
         val totals = usage.usageBetweenMillis(start, clock.currentTimeMillis())
-            .filterKeys { launchable[it]?.isEssential == false }
+            .filterKeys { launchable[it]?.isEssential != true }
         val entries = tamperLog.entriesSince(start)
+        val dueTasks = countDueTasks(tasks.getTasks(), firstDay, today, zone)
         return WeeklyReport(
             hasUsageAccess = usage.hasUsageAccess(),
             totalMillis = totals.values.sum(),
@@ -51,7 +59,28 @@ class GetWeeklyReportUseCase @Inject constructor(
             confirmedTasks = tasks.getCompletionsSince(firstDay).size,
             tamperAttempts = entries.count { it.type !in NOT_TAMPERING },
             specialAllowances = entries.count { it.type == TamperEventType.SPECIAL_ALLOWANCE_GRANTED },
+            dueTasks = dueTasks,
         )
+    }
+
+    private fun countDueTasks(
+        allTasks: List<ChoreTask>,
+        firstDay: LocalDate,
+        today: LocalDate,
+        zone: ZoneId,
+    ): Int {
+        val createdByTask = allTasks.map { task ->
+            task to Instant.ofEpochMilli(task.createdAtMillis).atZone(zone).toLocalDate()
+        }
+        var due = 0
+        var day = firstDay
+        while (!day.isAfter(today)) {
+            due += createdByTask.count { (task, createdOn) ->
+                task.isDueOn(day) && !createdOn.isAfter(day)
+            }
+            day = day.plusDays(1)
+        }
+        return due
     }
 
     private companion object {
