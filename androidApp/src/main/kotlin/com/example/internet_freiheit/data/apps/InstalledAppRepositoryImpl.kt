@@ -1,9 +1,12 @@
 package com.example.internet_freiheit.data.apps
 
 import com.example.internet_freiheit.domain.engine.DefaultRules
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
@@ -18,12 +21,15 @@ import com.example.internet_freiheit.domain.model.AppCategory
 import com.example.internet_freiheit.domain.model.InstalledApp
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
 import com.example.internet_freiheit.domain.time.ClockSource
+import com.example.internet_freiheit.service.InternetBlockerVpnService
+import com.example.internet_freiheit.ui.components.AppIconCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,13 +41,36 @@ class InstalledAppRepositoryImpl @Inject constructor(
 
     private val packageManager: PackageManager = context.packageManager
     private val mutex = Mutex()
+    private val invalidationVersion = AtomicLong(0L)
 
     @Volatile
     private var snapshot: Snapshot? = null
     private val singleAppCache = ConcurrentHashMap<String, CachedApp>()
 
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            invalidationVersion.incrementAndGet()
+            snapshot = null
+            singleAppCache.clear()
+            AppIconCache.clear()
+            InternetBlockerVpnService.reconcile(context)
+        }
+    }
+
+    init {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(context, packageReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
     private class Snapshot(
         val createdAt: Long,
+        val version: Long,
         val roles: DeviceRoles,
         val launchablePackages: Set<String>,
         val apps: List<InstalledApp>,
@@ -53,7 +82,7 @@ class InstalledAppRepositoryImpl @Inject constructor(
         val essential: Set<String>,
         /** Phone, SMS, contacts and clock apps. */
         val defaultWhitelist: Set<String>,
-        /** Every app that can take a photo, including third-party ones such as Snapchat. */
+        /** Preinstalled camera apps. */
         val cameras: Set<String>,
         val communication: Set<String>,
         val browsers: Set<String>,
@@ -65,57 +94,81 @@ class InstalledAppRepositoryImpl @Inject constructor(
     override suspend fun getApp(packageName: String): InstalledApp? {
         val now = clock.elapsedRealtime()
         singleAppCache[packageName]?.takeIf { now - it.createdAt < CACHE_TTL_MILLIS }?.let { return it.app }
+        val version = invalidationVersion.get()
         val snap = currentSnapshot(forceRefresh = false)
         val app = snap.apps.firstOrNull { it.packageName == packageName }
             ?: withContext(Dispatchers.IO) { loadSingle(packageName, snap) }
-        singleAppCache[packageName] = CachedApp(app, now)
+        if (invalidationVersion.get() == version) {
+            singleAppCache[packageName] = CachedApp(app, now)
+        }
         return app
     }
 
     private suspend fun currentSnapshot(forceRefresh: Boolean): Snapshot = mutex.withLock {
         val now = clock.elapsedRealtime()
+        val version = invalidationVersion.get()
         val cached = snapshot
-        if (!forceRefresh && cached != null && now - cached.createdAt < CACHE_TTL_MILLIS) return cached
-        withContext(Dispatchers.IO) { loadSnapshot(now) }.also {
-            snapshot = it
-            singleAppCache.clear()
+        if (!forceRefresh && cached != null && cached.version == version && now - cached.createdAt < CACHE_TTL_MILLIS) {
+            return cached
+        }
+        withContext(Dispatchers.IO) { loadSnapshot(now, version) }.also {
+            if (invalidationVersion.get() == version) {
+                snapshot = it
+                singleAppCache.clear()
+            }
         }
     }
 
-    private fun loadSnapshot(now: Long): Snapshot {
+    private fun loadSnapshot(now: Long, version: Long): Snapshot {
         val roles = loadRoles()
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val launchable = queryActivities(launcherIntent)
             .mapTo(mutableSetOf()) { it.activityInfo.packageName }
             .apply { remove(context.packageName) }
         val apps = launchable.mapNotNull { pkg ->
-            applicationInfo(pkg)?.let { toInstalledApp(it, roles, hasLauncherEntry = true) }
+            applicationInfo(pkg)?.let { toInstalledApp(it, roles) }
         }.sortedBy { it.label.lowercase() }
-        return Snapshot(now, roles, launchable, apps)
+        return Snapshot(now, version, roles, launchable, apps)
     }
 
     private fun loadSingle(packageName: String, snap: Snapshot): InstalledApp? {
         val info = applicationInfo(packageName) ?: return null
-        return toInstalledApp(info, snap.roles, hasLauncherEntry = packageName in snap.launchablePackages)
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setPackage(packageName)
+        val hasLauncherEntry = queryActivities(launcherIntent).isNotEmpty()
+        if (hasLauncherEntry && packageName !in snap.launchablePackages) {
+            // A launchable package appeared after the snapshot was taken; drop the stale snapshot.
+            snapshot = null
+        }
+        val browserIntent = Intent(Intent.ACTION_VIEW, "http://www.example.com".toUri())
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(packageName)
+        val isBrowser = packageName != context.packageName && queryActivities(browserIntent).isNotEmpty()
+        val roles = if (isBrowser && packageName !in snap.roles.browsers) {
+            snap.roles.copy(browsers = snap.roles.browsers + packageName)
+        } else {
+            snap.roles
+        }
+        return toInstalledApp(info, roles)
     }
 
-    private fun toInstalledApp(info: ApplicationInfo, roles: DeviceRoles, hasLauncherEntry: Boolean): InstalledApp {
+    private fun toInstalledApp(info: ApplicationInfo, roles: DeviceRoles): InstalledApp {
         val pkg = info.packageName
         val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
             (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
-        val isPreinstalled = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        val preinstalled = isPreinstalled(info)
         val category = inferCategory(info, roles, isSystem)
         return InstalledApp(
             packageName = pkg,
             label = info.loadLabel(packageManager).toString(),
             isSystemApp = isSystem,
             inferredCategory = category,
-            // Packages without launcher entry can only be reached through other apps (dialogs, pickers).
-            isEssential = pkg in roles.essential || !hasLauncherEntry,
+            isEssential = pkg in roles.essential,
             isDefaultWhitelisted = DefaultRules.suggestsAlwaysAllowed(
                 category = category,
                 isToolApp = pkg in roles.defaultWhitelist,
-                isPreinstalledCamera = pkg in roles.cameras && isPreinstalled,
+                isPreinstalledCamera = pkg in roles.cameras && preinstalled,
             ),
         )
     }
@@ -142,7 +195,11 @@ class InstalledAppRepositoryImpl @Inject constructor(
     }
 
     private fun loadRoles(): DeviceRoles {
-        val launchers = packagesFor(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val defaultLauncher = resolveDefaultActivity(homeIntent)
+        val essentialLaunchers = packagesFor(homeIntent)
+            .filterTo(mutableSetOf(), ::isPreinstalled)
+            .apply { defaultLauncher?.let(::add) }
         val dialer = context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
         val sms = Telephony.Sms.getDefaultSmsPackage(context)
         val keyboards = context.getSystemService(InputMethodManager::class.java)
@@ -153,6 +210,7 @@ class InstalledAppRepositoryImpl @Inject constructor(
         val smsApps = packagesFor(Intent(Intent.ACTION_SENDTO, "smsto:".toUri())) + listOfNotNull(sms)
         val contacts = packagesFor(Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI))
         val cameras = packagesFor(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+            .filterTo(mutableSetOf(), ::isPreinstalled)
         val clocks = packagesFor(Intent(AlarmClock.ACTION_SHOW_ALARMS))
         val browsers = packagesFor(
             Intent(Intent.ACTION_VIEW, "http://www.example.com".toUri()).addCategory(Intent.CATEGORY_BROWSABLE),
@@ -161,17 +219,44 @@ class InstalledAppRepositoryImpl @Inject constructor(
         val essential = buildSet {
             add(context.packageName)
             addAll(SYSTEM_ESSENTIALS)
-            addAll(launchers)
+            addAll(essentialLaunchers)
             addAll(keyboards)
             dialer?.let(::add)
         }
+        val defaultWhitelist = buildSet {
+            addAll(dialers.filter(::isPreinstalled))
+            dialer?.let(::add)
+            addAll(smsApps.filter(::isPreinstalled))
+            sms?.let(::add)
+            addAll(contacts.filter(::isPreinstalled))
+            addAll(clocks.filter(::isPreinstalled))
+        }
         return DeviceRoles(
             essential = essential,
-            defaultWhitelist = (dialers + smsApps + contacts + clocks).toSet(),
+            defaultWhitelist = defaultWhitelist,
             cameras = cameras,
             communication = (dialers + smsApps + contacts).toSet(),
             browsers = browsers,
         )
+    }
+
+    private fun isPreinstalled(info: ApplicationInfo): Boolean =
+        (info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+
+    private fun isPreinstalled(packageName: String): Boolean =
+        applicationInfo(packageName)?.let(::isPreinstalled) == true
+
+    private fun resolveDefaultActivity(intent: Intent): String? {
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.resolveActivity(
+                intent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+        return resolved?.activityInfo?.packageName?.takeUnless { it == "android" }
     }
 
     private fun packagesFor(intent: Intent): Set<String> =

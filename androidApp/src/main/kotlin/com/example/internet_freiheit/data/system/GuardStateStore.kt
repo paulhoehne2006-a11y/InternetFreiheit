@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.example.internet_freiheit.domain.model.BreakSnapshot
 import com.example.internet_freiheit.domain.model.ClockDriftPolicy
+import com.example.internet_freiheit.domain.model.RejectionThrottle
+import com.example.internet_freiheit.domain.model.RejectionThrottleSnapshot
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -76,6 +78,15 @@ class GuardStateStore @Inject constructor(
         get() = prefs.getBoolean(KEY_DATA_RESET_NOTICE, false)
         set(value) = prefs.edit { putBoolean(KEY_DATA_RESET_NOTICE, value) }
 
+    /** Synchronously marks a pending device-admin disable request before the broadcast returns. */
+    fun markDeviceAdminDisableRequestedPending() {
+        prefs.edit(commit = true) { putBoolean(KEY_ADMIN_DISABLE_REQ_PENDING, true) }
+    }
+
+    var deviceAdminDisableRequestedPending: Boolean
+        get() = prefs.getBoolean(KEY_ADMIN_DISABLE_REQ_PENDING, false)
+        set(value) = prefs.edit { putBoolean(KEY_ADMIN_DISABLE_REQ_PENDING, value) }
+
     fun readClockReference(): ClockDriftPolicy.Reference? {
         if (!prefs.contains(KEY_CLOCK_REF_OFFSET)) return null
         return ClockDriftPolicy.Reference(
@@ -90,6 +101,51 @@ class GuardStateStore @Inject constructor(
             putLong(KEY_CLOCK_REF_OFFSET, reference.offsetMillis)
             putInt(KEY_CLOCK_REF_BOOT_COUNT, reference.bootCount)
             putLong(KEY_CLOCK_REF_ELAPSED, reference.elapsedRealtime)
+        }
+    }
+
+    /** Trusted clock reference saved before a manual clock change, used to verify automatic recovery. */
+    fun readPreTamperClockReference(): ClockDriftPolicy.Reference? {
+        if (!prefs.contains(KEY_PRE_TAMPER_CLOCK_REF_OFFSET)) return null
+        return ClockDriftPolicy.Reference(
+            offsetMillis = prefs.getLong(KEY_PRE_TAMPER_CLOCK_REF_OFFSET, 0L),
+            bootCount = prefs.getInt(KEY_PRE_TAMPER_CLOCK_REF_BOOT_COUNT, -1),
+            elapsedRealtime = prefs.getLong(KEY_PRE_TAMPER_CLOCK_REF_ELAPSED, 0L),
+        )
+    }
+
+    fun writePreTamperClockReference(reference: ClockDriftPolicy.Reference?) {
+        prefs.edit {
+            if (reference == null) {
+                remove(KEY_PRE_TAMPER_CLOCK_REF_OFFSET)
+                remove(KEY_PRE_TAMPER_CLOCK_REF_BOOT_COUNT)
+                remove(KEY_PRE_TAMPER_CLOCK_REF_ELAPSED)
+            } else {
+                putLong(KEY_PRE_TAMPER_CLOCK_REF_OFFSET, reference.offsetMillis)
+                putInt(KEY_PRE_TAMPER_CLOCK_REF_BOOT_COUNT, reference.bootCount)
+                putLong(KEY_PRE_TAMPER_CLOCK_REF_ELAPSED, reference.elapsedRealtime)
+            }
+        }
+    }
+
+    fun readRejectionThrottle(): RejectionThrottleSnapshot? {
+        if (!prefs.contains(KEY_REJECTION_WINDOW_START)) return null
+        return RejectionThrottleSnapshot(
+            windowStartElapsed = prefs.getLong(KEY_REJECTION_WINDOW_START, 0L),
+            windowBootCount = prefs.getInt(KEY_REJECTION_BOOT_COUNT, RejectionThrottle.UNKNOWN_BOOT_COUNT),
+            suppressed = prefs.getInt(KEY_REJECTION_SUPPRESSED, 0),
+        )
+    }
+
+    fun writeRejectionThrottle(snapshot: RejectionThrottleSnapshot) {
+        prefs.edit {
+            if (snapshot.windowStartElapsed == null) {
+                remove(KEY_REJECTION_WINDOW_START)
+            } else {
+                putLong(KEY_REJECTION_WINDOW_START, snapshot.windowStartElapsed)
+            }
+            putInt(KEY_REJECTION_BOOT_COUNT, snapshot.windowBootCount)
+            putInt(KEY_REJECTION_SUPPRESSED, snapshot.suppressed)
         }
     }
 
@@ -132,8 +188,15 @@ class GuardStateStore @Inject constructor(
         const val KEY_CLOCK_REF_OFFSET = "clock_ref_offset"
         const val KEY_CLOCK_REF_BOOT_COUNT = "clock_ref_boot_count"
         const val KEY_CLOCK_REF_ELAPSED = "clock_ref_elapsed"
+        const val KEY_PRE_TAMPER_CLOCK_REF_OFFSET = "pre_tamper_clock_ref_offset"
+        const val KEY_PRE_TAMPER_CLOCK_REF_BOOT_COUNT = "pre_tamper_clock_ref_boot_count"
+        const val KEY_PRE_TAMPER_CLOCK_REF_ELAPSED = "pre_tamper_clock_ref_elapsed"
         const val KEY_DATA_RESET_LOG_PENDING = "data_reset_log_pending"
         const val KEY_DATA_RESET_NOTICE = "data_reset_notice"
+        const val KEY_ADMIN_DISABLE_REQ_PENDING = "admin_disable_req_pending"
+        const val KEY_REJECTION_WINDOW_START = "rejection_window_start"
+        const val KEY_REJECTION_BOOT_COUNT = "rejection_boot_count"
+        const val KEY_REJECTION_SUPPRESSED = "rejection_suppressed"
         const val KEY_BREAK_BOOT_COUNT = "break_boot_count"
         const val KEY_BREAK_START_ELAPSED = "break_start_elapsed"
         const val KEY_BREAK_OFF_ELAPSED = "break_off_elapsed"

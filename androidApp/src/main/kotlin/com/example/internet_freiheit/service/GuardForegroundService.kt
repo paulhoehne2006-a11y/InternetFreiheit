@@ -24,6 +24,7 @@ import com.example.internet_freiheit.domain.repository.UsageRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.time.evaluationTime
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -67,7 +68,10 @@ class GuardForegroundService : Service() {
     @Inject
     lateinit var remoteControl: RemoteControlClient
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Uncaught coroutine exception in guard service", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
     private var loopStarted = false
     private var lastNotificationText: String? = null
 
@@ -96,6 +100,7 @@ class GuardForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        remoteControl.stop()
         scope.cancel()
         super.onDestroy()
     }

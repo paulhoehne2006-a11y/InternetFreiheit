@@ -90,6 +90,7 @@ class BlockOverlayManager @Inject constructor(
     private var foregroundPackage: String? = null
     private var evaluationJob: Job? = null
     private var pinScope: CoroutineScope? = null
+    private val blockedMultiWindowPackages = mutableSetOf<String>()
 
     /** App and minute of the lock the child was last warned about, so each lock is announced once. */
     private var lastWarning: Pair<String, Long>? = null
@@ -98,6 +99,10 @@ class BlockOverlayManager @Inject constructor(
 
     /** True while the accessibility guard is connected; otherwise the foreground service polls as fallback. */
     val accessibilityConnected: StateFlow<Boolean> = _accessibilityConnected.asStateFlow()
+
+    /** True while a lock overlay is currently attached and visible on screen. */
+    val isShowing: Boolean
+        get() = state.value != null && host?.isAttached == true
 
     init {
         scope.launch {
@@ -161,7 +166,82 @@ class BlockOverlayManager @Inject constructor(
 
     /** Covers an already evaluated, blocked app (used for split screen and picture-in-picture). */
     fun showBlockedApp(result: AppAccessResult) {
-        scope.launch { showBlocked(result) }
+        scope.launch {
+            blockedMultiWindowPackages += result.packageName
+            if (!screenState.interactive.value) return@launch
+            showBlocked(result)
+        }
+    }
+
+    fun hasBlockedMultiWindow(packages: Set<String>): Boolean =
+        packages.any { it in blockedMultiWindowPackages }
+
+    fun retainBlockedMultiWindow(visiblePackages: Set<String>) {
+        scope.launch {
+            if (blockedMultiWindowPackages.retainAll(visiblePackages)) {
+                hideStaleMultiWindowOverlay()
+            }
+        }
+    }
+
+    fun clearBlockedMultiWindow() {
+        scope.launch {
+            if (blockedMultiWindowPackages.isEmpty()) return@launch
+            blockedMultiWindowPackages.clear()
+            hideStaleMultiWindowOverlay()
+        }
+    }
+
+    fun clearBlockedMultiWindow(packageName: String) {
+        scope.launch {
+            if (blockedMultiWindowPackages.remove(packageName)) {
+                hideStaleMultiWindowOverlay()
+            }
+        }
+    }
+
+    /** Re-evaluates the current foreground and multi-window apps immediately after rules change. */
+    fun recheckForeground() {
+        scope.launch {
+            recentBlocks.clear()
+            evaluationJob?.cancel()
+            val pkg = foregroundPackage
+            if (pkg != null && pkg != context.packageName) {
+                evaluate(pkg)
+            }
+            if (blockedMultiWindowPackages.isNotEmpty() && screenState.interactive.value) {
+                recheckBlockedMultiWindow()
+            }
+        }
+    }
+
+    private fun hideStaleMultiWindowOverlay() {
+        val current = state.value?.target as? BlockTarget.App ?: return
+        if (current.packageName != foregroundPackage && current.packageName !in blockedMultiWindowPackages) {
+            hide()
+        }
+    }
+
+    private fun recheckBlockedMultiWindow() {
+        blockedMultiWindowPackages.toList().forEach { pkg ->
+            scope.launch {
+                val result = try {
+                    evaluateAppAccess(pkg)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Re-evaluating multi-window $pkg failed", e)
+                    return@launch
+                }
+                if (!screenState.interactive.value) return@launch
+                if (result.decision is AccessDecision.Blocked) {
+                    if (pkg in blockedMultiWindowPackages) showBlocked(result)
+                } else {
+                    recentBlocks.remove(pkg)
+                    if (blockedMultiWindowPackages.remove(pkg)) hideStaleMultiWindowOverlay()
+                }
+            }
+        }
     }
 
     private fun handleForeground(packageName: String) {
@@ -176,7 +256,9 @@ class BlockOverlayManager @Inject constructor(
             return
         }
         val current = state.value
-        if (current != null && current.target.packageName != packageName) hide()
+        if (current != null && current.target.packageName != packageName && current.target.packageName !in blockedMultiWindowPackages) {
+            hide()
+        }
         if (recentBlocks.wasRecentlyBlocked(packageName, clock.elapsedRealtime())) {
             show(BlockTarget.App(packageName))
         }
@@ -333,6 +415,8 @@ class BlockOverlayManager @Inject constructor(
 
     override fun goHome() {
         if (state.value == null) return
+        foregroundPackage = null
+        evaluationJob?.cancel()
         hide()
         val service = accessibilityService
         if (service != null) {
@@ -364,8 +448,8 @@ class BlockOverlayManager @Inject constructor(
         disposePin()
         when (current.target) {
             is BlockTarget.ProtectedSettings -> {
-                session.grantSettingsAccess(SETTINGS_ACCESS_MILLIS)
                 session.lock()
+                session.grantSettingsAccess(SETTINGS_ACCESS_MILLIS)
                 hide(keepParentSession = true)
             }
             is BlockTarget.App -> state.value = current.copy(stage = BlockStage.PARENT_OPTIONS, pinController = null)
@@ -377,6 +461,7 @@ class BlockOverlayManager @Inject constructor(
         session.grantAppAllowance(target.packageName, durationMillis)
         session.lock()
         recentBlocks.remove(target.packageName)
+        blockedMultiWindowPackages.remove(target.packageName)
         // The app is right below the overlay; removing the overlay is enough.
         hide(keepParentSession = true)
         // Re-schedule so the app is covered again exactly when the allowance ends.
@@ -417,6 +502,7 @@ class BlockOverlayManager @Inject constructor(
     override fun onSpecialAllowanceGranted() {
         val target = state.value?.target ?: return
         recentBlocks.clear()
+        blockedMultiWindowPackages.clear()
         hide()
         // Re-schedule so the app is covered again exactly when the allowance ends.
         if (foregroundPackage == target.packageName) evaluate(target.packageName)
@@ -429,6 +515,7 @@ class BlockOverlayManager @Inject constructor(
 
     override fun openChildHome() {
         if (state.value == null) return
+        session.lock()
         hide()
         // Without an open parent session the app starts on the child's overview.
         startActivitySafely(
@@ -455,7 +542,11 @@ class BlockOverlayManager @Inject constructor(
             if (redeemed) {
                 recentBlocks.remove(target.packageName)
                 // The raised limit may open the app right away.
-                if (foregroundPackage == target.packageName) evaluate(target.packageName)
+                if (foregroundPackage == target.packageName) {
+                    evaluate(target.packageName)
+                } else if (target.packageName in blockedMultiWindowPackages) {
+                    recheckBlockedMultiWindow()
+                }
             }
         }
     }

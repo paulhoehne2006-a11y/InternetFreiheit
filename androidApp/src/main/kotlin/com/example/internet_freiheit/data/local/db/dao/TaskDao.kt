@@ -2,6 +2,7 @@ package com.example.internet_freiheit.data.local.db.dao
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import com.example.internet_freiheit.data.local.db.entity.TaskCompletionEntity
 import com.example.internet_freiheit.data.local.db.entity.TaskDoneRequestEntity
@@ -57,4 +58,12 @@ interface TaskDao {
     /** Removes one-off tasks whose day is over. */
     @Query("DELETE FROM tasks WHERE once_epoch_day IS NOT NULL AND once_epoch_day < :epochDay")
     suspend fun deleteOneOffTasksBefore(epochDay: Long)
+
+    /** Removes old history in one transaction: confirmations and one-off tasks before [cutoffEpochDay], done requests before [todayEpochDay]. */
+    @Transaction
+    suspend fun deleteHistoryBefore(cutoffEpochDay: Long, todayEpochDay: Long) {
+        deleteCompletionsBefore(cutoffEpochDay)
+        deleteOneOffTasksBefore(cutoffEpochDay)
+        deleteDoneRequestsBefore(todayEpochDay)
+    }
 }

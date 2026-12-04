@@ -54,15 +54,19 @@ class ChildOverviewCalculatorTest {
     }
 
     @Test
-    fun allowanceMakesBlockedAppUsable() {
+    fun allowanceMakesUsedUpAppUsableButNotBlockedApp() {
         val overview = ChildOverviewCalculator.calculate(
-            apps = listOf(app("blocked")),
-            rules = mapOf("blocked" to rule("blocked", mode = AccessMode.BLOCKED)),
-            usageToday = emptyMap(),
+            apps = listOf(app("used_up"), app("blocked")),
+            rules = mapOf(
+                "used_up" to rule("used_up", limit = 30),
+                "blocked" to rule("blocked", mode = AccessMode.BLOCKED),
+            ),
+            usageToday = mapOf("used_up" to 31 * 60_000L),
             allowanceRemaining = { 60_000L },
             quickModes = emptyList(),
             time = time,
         )
-        assertEquals(emptyList<Any>(), overview.blockedApps)
+        // A parent's allowance lifts the daily limit, but an app the parent blocked stays blocked.
+        assertEquals(listOf("blocked"), overview.blockedApps.map { it.packageName })
     }
 }

@@ -69,10 +69,14 @@ class ParentAuthRepositoryTest {
         assertEquals(PinVerificationResult.Disabled, repository.verifyPin("4826"))
         assertTrue(TamperEventType.PIN_DISABLED in log.types)
 
-        // The recovery code still works right away and enables the PIN again.
+        // The recovery code authorizes a PIN reset, but keeps the disabled PIN locked until completePinReset().
         assertEquals(PinVerificationResult.Success, repository.verifyRecoveryCode(recovery.digits))
+        assertTrue(repository.isPinDisabled())
+        assertEquals(PinVerificationResult.Disabled, repository.verifyPin("4826"))
+
+        repository.completePinReset("9371")
         assertFalse(repository.isPinDisabled())
-        assertEquals(PinVerificationResult.Success, repository.verifyPin("4826"))
+        assertEquals(PinVerificationResult.Success, repository.verifyPin("9371"))
     }
 
     @Test

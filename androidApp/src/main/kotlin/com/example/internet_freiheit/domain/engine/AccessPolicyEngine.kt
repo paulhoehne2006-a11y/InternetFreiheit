@@ -38,13 +38,13 @@ data class AccessContext(
 /**
  * Decides whether an app may be used right now.
  *
- * Precedence: essential apps → whitelist → parent's allowance for this app (granted with the parent
- * PIN on the device) → punishment → app blocked → special device allowance → manually changed clock
+ * Precedence: essential apps → whitelist → punishment → app blocked → parent's allowance for this
+ * app (granted with the parent PIN on the device) → special device allowance → manually changed clock
  * → bedtime → learning mode → screen break → open required tasks → time window → daily limit (raised
  * by confirmed bonus tasks and redeemed rewards).
  *
- * Locks win over a special allowance: punishment and blocked apps stay locked while it runs; it
- * only lifts the time-based rules.
+ * Locks win over every allowance: punishment and blocked apps stay locked while an app or device
+ * allowance runs; allowances only lift the time-based rules.
  */
 object AccessPolicyEngine {
 
@@ -59,13 +59,14 @@ object AccessPolicyEngine {
 
     fun evaluate(context: AccessContext): AccessDecision {
         val rule = context.rule
-        if (context.isEssential || rule.alwaysAllowed || context.hasTemporaryAllowance) return AccessDecision.Allowed
+        if (context.isEssential || rule.alwaysAllowed) return AccessDecision.Allowed
 
         val active = QuickModeEvaluator.activeModes(context.quickModes, context.time)
         active[QuickMode.PUNISHMENT]?.let {
             return AccessDecision.Blocked(BlockReason.Punishment(it.remainingMillis))
         }
         if (rule.accessMode == AccessMode.BLOCKED) return AccessDecision.Blocked(BlockReason.AppBlocked)
+        if (context.hasTemporaryAllowance) return AccessDecision.Allowed
         if (context.hasDeviceAllowance) return AccessDecision.Allowed
         // Every rule below depends on the clock; a hand-set clock could unlock anything.
         if (context.clockChanged) return AccessDecision.Blocked(BlockReason.ClockChanged)
@@ -117,13 +118,15 @@ object AccessPolicyEngine {
     fun nextChangeInMillis(context: AccessContext): Long {
         val time = context.time
         val rule = context.rule
+        // Essential and always-allowed apps are never restricted, so nothing can change their decision.
+        if (context.isEssential || rule.alwaysAllowed) return millisUntilMinuteOfDay(0, time)
         val candidates = ArrayList<Long>()
         candidates += millisUntilMinuteOfDay(0, time)
         if (context.hasTemporaryAllowance) candidates += context.allowanceRemainingMillis
         if (context.hasDeviceAllowance) candidates += context.deviceAllowanceRemainingMillis
         context.tasks.changesInMillis?.let { if (it > 0L) candidates += it }
         if (context.breakState.isOnBreak) candidates += context.breakState.breakRemainingMillis
-        context.breakState.untilBreakMillis?.let { candidates += it }
+        context.breakState.untilBreakMillis?.let { if (it > 0L) candidates += it }
         context.quickModes.forEach { state ->
             val timer = state.timer
             if (state.isActive && timer != null) {

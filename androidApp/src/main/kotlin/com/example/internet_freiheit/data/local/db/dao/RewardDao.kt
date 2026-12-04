@@ -3,6 +3,7 @@ package com.example.internet_freiheit.data.local.db.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import com.example.internet_freiheit.data.local.db.entity.RewardEntryEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -27,4 +28,23 @@ interface RewardDao {
 
     @Insert
     suspend fun insert(entry: RewardEntryEntity)
+
+    @Query("SELECT COALESCE(SUM(minutes), 0) FROM reward_entries WHERE epoch_day < :cutoffEpochDay")
+    suspend fun sumBefore(cutoffEpochDay: Long): Int
+
+    @Query("DELETE FROM reward_entries WHERE epoch_day < :cutoffEpochDay")
+    suspend fun deleteBefore(cutoffEpochDay: Long)
+
+    /**
+     * Folds all entries before [cutoffEpochDay] into one carry-over entry (no task, the day before
+     * the cutoff) so the balance stays the same while the table stays small.
+     */
+    @Transaction
+    suspend fun compactBefore(cutoffEpochDay: Long) {
+        val sum = sumBefore(cutoffEpochDay)
+        deleteBefore(cutoffEpochDay)
+        if (sum != 0) {
+            insert(RewardEntryEntity(epochDay = cutoffEpochDay - 1, minutes = sum, taskId = null, createdAtMillis = cutoffEpochDay * 86_400_000L))
+        }
+    }
 }

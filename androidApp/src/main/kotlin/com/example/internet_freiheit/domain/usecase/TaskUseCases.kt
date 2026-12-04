@@ -93,8 +93,9 @@ class ObserveTaskListUseCase @Inject constructor(
 private fun ClockSource.currentDate(): Flow<LocalDate> = flow {
     while (true) {
         emit(today())
-        val now = LocalDateTime.now(ZoneId.systemDefault())
-        val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay()).toMillis()
+        // Zoned maths: a day with a DST change is not 24 hours long.
+        val now = Instant.ofEpochMilli(currentTimeMillis()).atZone(ZoneId.systemDefault())
+        val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(now.zone)).toMillis()
         delay(untilMidnight + MIDNIGHT_SLACK_MILLIS)
     }
 }.distinctUntilChanged()
@@ -107,13 +108,19 @@ class GetTaskEffectUseCase @Inject constructor(
     private val rewards: RewardRepository,
     private val clock: ClockSource,
 ) {
-    suspend operator fun invoke(): TaskEffect {
-        val today = clock.today()
+    suspend operator fun invoke(): TaskEffect = at(clock.evaluationTime().dateTime)
+
+    /**
+     * The effect at [now] (today or a moment shortly ahead, e.g. after midnight): open required
+     * tasks of that day and minute plus its redeemed and streak bonus. Confirmations are read from
+     * the same [RewardPolicy.HISTORY_DAYS] window the streak counts over.
+     */
+    suspend fun at(now: LocalDateTime): TaskEffect {
+        val today = now.toLocalDate()
         val tasks = repository.getTasks()
         val history = repository.getCompletionsSince(today.minusDays(RewardPolicy.HISTORY_DAYS))
         val streak = TaskEvaluator.streak(tasks, history, today, createdOn = ::createdOn)
         val statuses = TaskEvaluator.dueOn(tasks, history, today)
-        val now = clock.evaluationTime().dateTime
         val minuteOfDay = now.hour * MINUTES_PER_HOUR + now.minute
         val nextChange = TaskEvaluator.nextWindowChangeMinute(statuses, minuteOfDay)?.let { minute ->
             val millisOfDay = now.toLocalTime().toNanoOfDay() / NANOS_PER_MILLI
@@ -165,16 +172,20 @@ class SetTaskDoneTodayUseCase @Inject constructor(
     private val rewards: RewardRepository,
     private val transaction: TransactionRunner,
     private val clock: ClockSource,
+    private val enforcement: EnforcementController,
 ) {
     /**
      * A confirmed bonus task books its minutes on the reward account; undoing takes back what is
-     * left of them. All writes happen in one transaction.
+     * left of them. Task lookup and all writes happen in one transaction; the reward repository joins
+     * it (Room transactions are re-entrant), so there is a single lock order.
      */
     suspend operator fun invoke(taskId: Long, done: Boolean) {
         val today = clock.today()
         val now = clock.currentTimeMillis()
-        val task = repository.getTasks().firstOrNull { it.id == taskId } ?: return
         transaction.run {
+            val task = repository.getTasks().firstOrNull { it.id == taskId } ?: return@run
+            // Only tasks due today can be confirmed; undoing is always possible.
+            if (done && !task.isDueOn(today)) return@run
             if (done) {
                 repository.confirm(TaskCompletion(taskId, today, now))
                 repository.withdrawDoneRequest(taskId, today)
@@ -184,6 +195,7 @@ class SetTaskDoneTodayUseCase @Inject constructor(
                 rewards.revokeEarned(taskId, today, now)
             }
         }
+        enforcement.refresh()
     }
 }
 

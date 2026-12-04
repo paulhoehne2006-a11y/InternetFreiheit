@@ -51,7 +51,9 @@ object TaskEvaluator {
     /**
      * Days in a row on which every required task was confirmed, counted back from yesterday plus
      * today once today's are done. Days without required tasks neither count nor break the streak;
-     * a task only counts from the day it was created ([createdOn]).
+     * a task only counts from the day it was created ([createdOn]). Looks back at most [maxDays]
+     * days, the same window in which confirmations are kept and loaded
+     * ([RewardPolicy.HISTORY_DAYS]).
      */
     fun streak(
         tasks: List<ChoreTask>,
@@ -61,7 +63,11 @@ object TaskEvaluator {
         maxDays: Long = RewardPolicy.HISTORY_DAYS,
     ): TaskStreak {
         val required = tasks.filter { it.kind == TaskKind.REQUIRED }
-        val doneByDay = completions.groupBy({ it.date }, { it.taskId }).mapValues { it.value.toHashSet() }
+        val oldest = today.minusDays(maxDays)
+        val doneByDay = completions
+            .filter { !it.date.isBefore(oldest) }
+            .groupBy({ it.date }, { it.taskId })
+            .mapValues { it.value.toHashSet() }
         fun allDone(day: LocalDate): Boolean? {
             val due = required.filter { it.isDueOn(day) && !createdOn(it).isAfter(day) }
             if (due.isEmpty()) return null

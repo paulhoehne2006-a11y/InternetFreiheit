@@ -19,10 +19,15 @@ interface ParentSessionRepository {
     /** Lets the settings guard ignore protected system settings for [durationMillis]. */
     fun grantSettingsAccess(durationMillis: Long)
 
+    fun revokeSettingsAccess()
+
     fun hasSettingsAccess(): Boolean
 
     /** Lets the child use [packageName] despite its rules for [durationMillis]. */
     fun grantAppAllowance(packageName: String, durationMillis: Long)
+
+    /** Ends all active per-app temporary allowances. */
+    fun endAppAllowances()
 
     /** Remaining allowance time for [packageName]; 0 if there is none. */
     fun appAllowanceRemainingMillis(packageName: String): Long

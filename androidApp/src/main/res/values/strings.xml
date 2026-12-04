@@ -211,6 +211,7 @@
     <string name="tamper_vpn_revoked">Internet-Filter (VPN) beendet</string>
     <string name="tamper_app_stop_attempt">Schutz war unterbrochen (App beendet?)</string>
     <string name="tamper_device_reboot">Gerät neu gestartet</string>
+    <string name="tamper_unguarded_boot_detected">Start ohne Schutz erkannt (z. B. abgesicherter Modus)</string>
     <string name="tamper_system_time_changed">Systemzeit oder Zeitzone geändert</string>
     <string name="tamper_multi_window_blocked">Split-Screen/Bild-in-Bild blockiert</string>
 

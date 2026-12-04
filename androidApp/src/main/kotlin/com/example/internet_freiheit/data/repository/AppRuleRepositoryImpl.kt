@@ -6,6 +6,7 @@ import com.example.internet_freiheit.data.local.db.toEntity
 import com.example.internet_freiheit.domain.model.AppRule
 import com.example.internet_freiheit.domain.repository.AppRuleRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -15,10 +16,10 @@ class AppRuleRepositoryImpl @Inject constructor(
     private val dao: AppRuleDao,
 ) : AppRuleRepository {
     override fun observeRules(): Flow<List<AppRule>> =
-        dao.observeAll().map { entities -> entities.map { it.toDomain() } }
+        dao.observeAll().map { entities -> entities.map { it.toDomain() } }.distinctUntilChanged()
 
     override fun observeRule(packageName: String): Flow<AppRule?> =
-        dao.observe(packageName).map { it?.toDomain() }
+        dao.observe(packageName).map { it?.toDomain() }.distinctUntilChanged()
 
     override suspend fun getRule(packageName: String): AppRule? = dao.get(packageName)?.toDomain()
 
