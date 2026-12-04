@@ -41,6 +41,8 @@ class EvaluateAppAccessUseCase @Inject constructor(
     private val breaks: BreakRepository,
     private val clock: ClockSource,
     private val clockIntegrity: ClockIntegrityRepository,
+    private val settings: ProtectionSettingsRepository,
+    private val getEffectiveRules: GetEffectiveRulesUseCase,
 ) {
     suspend operator fun invoke(packageName: String): AppAccessResult {
         val (app, context) = buildContext(packageName)
@@ -64,15 +66,24 @@ class EvaluateAppAccessUseCase @Inject constructor(
         val laterZoned = nowZoned.plus(Duration.ofMillis(aheadMillis))
         val laterDateTime = laterZoned.toLocalDateTime()
         val crossesMidnight = laterDateTime.toLocalDate() != nowZoned.toLocalDate()
-        val usedLater = if (crossesMidnight) {
+        val afterMidnightMillis = if (crossesMidnight) {
             // A new day starts counting from zero: only the time after midnight counts.
-            Duration.between(laterZoned.toLocalDate().atStartOfDay(laterZoned.zone), laterZoned).toMillis().coerceIn(0L, aheadMillis)
+            Duration.between(laterZoned.toLocalDate().atStartOfDay(laterZoned.zone), laterZoned)
+                .toMillis()
+                .coerceIn(0L, aheadMillis)
         } else {
-            now.usedTodayMillis + aheadMillis
+            0L
+        }
+        val usedLater = if (crossesMidnight) afterMidnightMillis else now.usedTodayMillis + aheadMillis
+        val categoryUsedLater = if (now.categoryDailyLimitMinutes != null) {
+            if (crossesMidnight) afterMidnightMillis else now.categoryUsedTodayMillis + aheadMillis
+        } else {
+            0L
         }
         val later = now.copy(
             time = time.copy(elapsedRealtime = time.elapsedRealtime + aheadMillis, dateTime = laterDateTime),
             usedTodayMillis = usedLater,
+            categoryUsedTodayMillis = categoryUsedLater,
             allowanceRemainingMillis = (now.allowanceRemainingMillis - aheadMillis).coerceAtLeast(0L),
             deviceAllowanceRemainingMillis = (now.deviceAllowanceRemainingMillis - aheadMillis).coerceAtLeast(0L),
             breakState = breaks.stateIn(aheadMillis),
@@ -85,7 +96,23 @@ class EvaluateAppAccessUseCase @Inject constructor(
     private suspend fun buildContext(packageName: String): Pair<InstalledApp?, AccessContext> {
         val app = installedApps.getApp(packageName)
         val rule = rules.getRule(packageName) ?: DefaultRules.forApp(packageName, app, clock.currentTimeMillis())
-        val usedToday = if (rule.hasDailyLimit) usage.usageTodayMillis()[packageName] ?: 0L else 0L
+        val currentSettings = settings.settings.first()
+        val categoryLimit = currentSettings.categoryDailyLimitsMinutes[rule.category]
+        val usageMap = if (rule.hasDailyLimit || categoryLimit != null) usage.usageTodayMillis() else emptyMap()
+        val usedToday = if (rule.hasDailyLimit) usageMap[packageName] ?: 0L else 0L
+        val categoryUsedToday = if (categoryLimit != null) {
+            val essentialPackages = installedApps.getLaunchableApps()
+                .filter { it.isEssential }
+                .mapTo(mutableSetOf()) { it.packageName }
+            val effectiveRules = getEffectiveRules()
+            usageMap.entries.sumOf { (pkg, millis) ->
+                val effectiveCategory = effectiveRules[pkg]?.category
+                    ?: if (pkg == packageName && app?.isEssential != true) rule.category else null
+                if (pkg !in essentialPackages && effectiveCategory == rule.category) millis else 0L
+            }
+        } else {
+            0L
+        }
         return app to AccessContext(
             rule = rule,
             isEssential = app?.isEssential == true,
@@ -97,6 +124,9 @@ class EvaluateAppAccessUseCase @Inject constructor(
             deviceAllowanceRemainingMillis = session.deviceAllowanceRemainingMillis(),
             breakState = breaks.currentState(),
             clockChanged = clockIntegrity.clockChanged.value,
+            holidayMode = currentSettings.holidayMode,
+            categoryDailyLimitMinutes = categoryLimit,
+            categoryUsedTodayMillis = categoryUsedToday,
         )
     }
 }

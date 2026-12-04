@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.TimeWindow
@@ -44,7 +51,7 @@ fun TimeWindowDialog(
         if (window.startMinuteOfDay == window.endMinuteOfDay) R.string.time_window_error_empty else null
     },
 ) {
-    var error by remember { mutableStateOf<Int?>(null) }
+    var error by rememberSaveable { mutableStateOf<Int?>(null) }
     var pickingEnd by rememberSaveable { mutableStateOf(false) }
     var startMinute by rememberSaveable { mutableIntStateOf(initial.startMinuteOfDay) }
     val initialEnd = initial.endMinuteOfDay % TimeWindow.MINUTES_PER_DAY
@@ -54,16 +61,21 @@ fun TimeWindowDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(stringResource(if (pickingEnd) R.string.time_window_pick_end else R.string.time_window_pick_start))
+            Text(
+                text = stringResource(if (pickingEnd) R.string.time_window_pick_end else R.string.time_window_pick_start),
+                modifier = Modifier.semantics { heading() },
+            )
         },
         text = {
-            Column {
+            // The clock face is tall: scrollable, so large fonts or landscape never cut off the buttons or errors.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (pickingEnd) TimePicker(state = endState) else TimePicker(state = startState)
                 error?.let {
                     Text(
                         text = stringResource(it),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
                     )
                 }
             }
@@ -76,7 +88,9 @@ fun TimeWindowDialog(
                         pickingEnd = true
                     } else {
                         val end = endState.hour * 60 + endState.minute
-                        val window = TimeWindow(startMinute, if (end == 0) TimeWindow.MINUTES_PER_DAY else end)
+                        // "until 00:00" means end of day, but 00:00–00:00 stays an (invalid) empty window.
+                        val endOfDay = end == 0 && startMinute > 0
+                        val window = TimeWindow(startMinute, if (endOfDay) TimeWindow.MINUTES_PER_DAY else end)
                         error = validate(window)
                         if (error == null) onConfirm(window)
                     }
@@ -113,7 +127,7 @@ fun DurationDialog(
     var selectedIndex by remember { mutableIntStateOf(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(title, modifier = Modifier.semantics { heading() }) },
         text = {
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 options.forEachIndexed { index, option ->
@@ -125,6 +139,7 @@ fun DurationDialog(
                                 onClick = { selectedIndex = index },
                                 role = Role.RadioButton,
                             )
+                            .heightIn(min = 48.dp)
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -157,7 +172,7 @@ fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(title, modifier = Modifier.semantics { heading() }) },
         text = { Text(text) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },

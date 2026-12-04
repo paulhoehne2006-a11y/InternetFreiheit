@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,6 +66,7 @@ fun ParentAreaRoute(
     var selectedTab by rememberSaveable { mutableStateOf(ParentTab.OVERVIEW) }
     val haptic = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val saveableStateHolder = rememberSaveableStateHolder()
     // Back leads to the overview first instead of leaving the parent area from any tab.
     BackHandler(enabled = selectedTab != ParentTab.OVERVIEW) { selectedTab = ParentTab.OVERVIEW }
 
@@ -110,16 +112,19 @@ fun ParentAreaRoute(
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "parentTab",
             ) { tab ->
-                when (tab) {
-                    ParentTab.OVERVIEW -> DashboardTab(
-                        onOpenProtection = { selectedTab = ParentTab.PROTECTION },
-                        onOpenTasks = { selectedTab = ParentTab.TASKS },
-                        onOpenApp = onOpenApp,
-                    )
-                    ParentTab.APPS -> AppListTab(onOpenApp = onOpenApp)
-                    ParentTab.TASKS -> TasksTab()
-                    ParentTab.PROTECTION -> ProtectionTab(onChangePin = onChangePin)
-                    ParentTab.LOG -> TamperLogTab()
+                // Keeps scroll positions and other saveable state of each tab while another tab is shown.
+                saveableStateHolder.SaveableStateProvider(tab.name) {
+                    when (tab) {
+                        ParentTab.OVERVIEW -> DashboardTab(
+                            onOpenProtection = { selectedTab = ParentTab.PROTECTION },
+                            onOpenTasks = { selectedTab = ParentTab.TASKS },
+                            onOpenApp = onOpenApp,
+                        )
+                        ParentTab.APPS -> AppListTab(onOpenApp = onOpenApp)
+                        ParentTab.TASKS -> TasksTab()
+                        ParentTab.PROTECTION -> ProtectionTab(onChangePin = onChangePin)
+                        ParentTab.LOG -> TamperLogTab()
+                    }
                 }
             }
             }

@@ -29,6 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
@@ -86,6 +90,7 @@ fun PinEntryLayout(
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onBackground,
                             textAlign = TextAlign.Center,
+                            modifier = Modifier.semantics { heading() },
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -122,6 +127,10 @@ fun PinEntryLayout(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (isMessageError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
+                                // Screen readers announce validation errors and status changes without focus.
+                                modifier = Modifier.semantics {
+                                    liveRegion = if (isMessageError) LiveRegionMode.Assertive else LiveRegionMode.Polite
+                                },
                             )
                         }
                     }

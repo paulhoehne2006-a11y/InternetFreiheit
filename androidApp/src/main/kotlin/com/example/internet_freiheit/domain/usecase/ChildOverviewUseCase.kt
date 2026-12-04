@@ -6,6 +6,7 @@ import com.example.internet_freiheit.domain.engine.ActiveQuickMode
 import com.example.internet_freiheit.domain.engine.QuickModeEvaluator
 import com.example.internet_freiheit.domain.model.AccessDecision
 import com.example.internet_freiheit.domain.model.AccessMode
+import com.example.internet_freiheit.domain.model.AppCategory
 import com.example.internet_freiheit.domain.model.AppRule
 import com.example.internet_freiheit.domain.model.BreakState
 import com.example.internet_freiheit.domain.model.EvaluationTime
@@ -17,6 +18,7 @@ import com.example.internet_freiheit.domain.repository.BreakRepository
 import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
 import com.example.internet_freiheit.domain.repository.ParentSessionRepository
+import com.example.internet_freiheit.domain.repository.ProtectionSettingsRepository
 import com.example.internet_freiheit.domain.repository.QuickModeRepository
 import com.example.internet_freiheit.domain.repository.UsageRepository
 import com.example.internet_freiheit.domain.time.ClockSource
@@ -42,6 +44,7 @@ data class ChildOverview(
     val restrictedApps: List<AppTodayStatus>,
     /** Not usable right now, by label. */
     val blockedApps: List<AppTodayStatus>,
+    val holidayMode: Boolean = false,
 )
 
 /** Pure computation of [ChildOverview], separated from the data sources for testing. */
@@ -58,13 +61,31 @@ object ChildOverviewCalculator {
         deviceAllowanceRemaining: Long = 0L,
         breakState: BreakState = BreakState.NONE,
         clockChanged: Boolean = false,
+        holidayMode: Boolean = false,
+        categoryDailyLimitsMinutes: Map<AppCategory, Int> = emptyMap(),
     ): ChildOverview {
+        val isWeekendToday = holidayMode || time.isWeekend
+        val categoryUsage: Map<AppCategory, Long> = if (categoryDailyLimitsMinutes.isEmpty()) {
+            emptyMap()
+        } else {
+            buildMap {
+                apps.filterNot { it.isEssential }.forEach { app ->
+                    val category = rules[app.packageName]?.category ?: return@forEach
+                    val used = usageToday[app.packageName] ?: 0L
+                    if (used > 0L) {
+                        put(category, (get(category) ?: 0L) + used)
+                    }
+                }
+            }
+        }
         val statuses = apps
             .filterNot { it.isEssential }
             .mapNotNull { app ->
                 val rule = rules[app.packageName] ?: return@mapNotNull null
                 if (rule.alwaysAllowed) return@mapNotNull null
                 val used = usageToday[app.packageName] ?: 0L
+                val categoryLimit = categoryDailyLimitsMinutes[rule.category]
+                val categoryUsed = if (categoryLimit != null) categoryUsage[rule.category] ?: 0L else 0L
                 val context = AccessContext(
                     rule = rule,
                     isEssential = false,
@@ -76,15 +97,22 @@ object ChildOverviewCalculator {
                     deviceAllowanceRemainingMillis = deviceAllowanceRemaining,
                     breakState = breakState,
                     clockChanged = clockChanged,
+                    holidayMode = holidayMode,
+                    categoryDailyLimitMinutes = categoryLimit,
+                    categoryUsedTodayMillis = categoryUsed,
                 )
-                val limit = AccessPolicyEngine.effectiveDailyLimitMinutes(rule.dailyLimitFor(time.isWeekend), tasks)
+                val appLimit = AccessPolicyEngine.effectiveDailyLimitMinutes(rule.dailyLimitFor(isWeekendToday), tasks)
+                val appRemaining = appLimit?.let { (it * MILLIS_PER_MINUTE - used).coerceAtLeast(0L) }
+                val effectiveCatLimit = AccessPolicyEngine.effectiveDailyLimitMinutes(categoryLimit, tasks)
+                val catRemaining = effectiveCatLimit?.let { (it * MILLIS_PER_MINUTE - categoryUsed).coerceAtLeast(0L) }
+                val remaining = listOfNotNull(appRemaining, catRemaining).minOrNull()
                 AppTodayStatus(
                     packageName = app.packageName,
                     label = app.label,
                     decision = AccessPolicyEngine.evaluate(context),
-                    remainingTodayMillis = limit?.let { (it * MILLIS_PER_MINUTE - used).coerceAtLeast(0L) },
+                    remainingTodayMillis = remaining,
                     todayWindow = if (rule.accessMode == AccessMode.TIME_WINDOW) {
-                        if (time.isWeekend) rule.weekendWindow else rule.weekdayWindow
+                        if (isWeekendToday) rule.weekendWindow else rule.weekdayWindow
                     } else {
                         null
                     },
@@ -97,6 +125,7 @@ object ChildOverviewCalculator {
                 .filter { it.remainingTodayMillis != null || it.todayWindow != null }
                 .sortedWith(compareBy({ it.remainingTodayMillis ?: Long.MAX_VALUE }, { it.label.lowercase() })),
             blockedApps = blocked.sortedBy { it.label.lowercase() },
+            holidayMode = holidayMode,
         )
     }
 
@@ -113,17 +142,23 @@ class GetChildOverviewUseCase @Inject constructor(
     private val breaks: BreakRepository,
     private val clock: ClockSource,
     private val clockIntegrity: ClockIntegrityRepository,
+    private val settings: ProtectionSettingsRepository,
 ) {
-    suspend operator fun invoke(): ChildOverview = ChildOverviewCalculator.calculate(
-        apps = installedApps.getLaunchableApps(),
-        rules = getEffectiveRules(),
-        usageToday = usage.usageTodayMillis(),
-        allowanceRemaining = session::appAllowanceRemainingMillis,
-        quickModes = quickModes.observeStates().first(),
-        time = clock.evaluationTime(),
-        tasks = getTaskEffect(),
-        deviceAllowanceRemaining = session.deviceAllowanceRemainingMillis(),
-        breakState = breaks.currentState(),
-        clockChanged = clockIntegrity.clockChanged.value,
-    )
+    suspend operator fun invoke(): ChildOverview {
+        val currentSettings = settings.settings.first()
+        return ChildOverviewCalculator.calculate(
+            apps = installedApps.getLaunchableApps(),
+            rules = getEffectiveRules(),
+            usageToday = usage.usageTodayMillis(),
+            allowanceRemaining = session::appAllowanceRemainingMillis,
+            quickModes = quickModes.observeStates().first(),
+            time = clock.evaluationTime(),
+            tasks = getTaskEffect(),
+            deviceAllowanceRemaining = session.deviceAllowanceRemainingMillis(),
+            breakState = breaks.currentState(),
+            clockChanged = clockIntegrity.clockChanged.value,
+            holidayMode = currentSettings.holidayMode,
+            categoryDailyLimitsMinutes = currentSettings.categoryDailyLimitsMinutes,
+        )
+    }
 }

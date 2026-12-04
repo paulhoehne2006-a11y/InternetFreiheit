@@ -91,6 +91,7 @@ private fun PinDot(isFilled: Boolean, isError: Boolean, isCompact: Boolean) {
             .size(if (isCompact) 14.dp else 18.dp)
             .scale(scale)
             .background(color = color, shape = CircleShape)
-            .border(width = 1.dp, color = colors.outlineVariant.copy(alpha = if (isFilled) 0f else 1f), shape = CircleShape),
+            // Empty dots need a border that is clearly visible against the background (WCAG 1.4.11, >= 3:1).
+            .border(width = 1.5.dp, color = colors.outline.copy(alpha = if (isFilled) 0f else 1f), shape = CircleShape),
     )
 }

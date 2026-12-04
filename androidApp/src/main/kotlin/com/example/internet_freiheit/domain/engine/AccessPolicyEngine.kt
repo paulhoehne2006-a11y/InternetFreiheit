@@ -27,6 +27,12 @@ data class AccessContext(
     val breakState: BreakState = BreakState.NONE,
     /** The system clock was set by hand and no parent has confirmed it yet. */
     val clockChanged: Boolean = false,
+    /** Holiday mode: uses weekend rules for daily limits and time windows. */
+    val holidayMode: Boolean = false,
+    /** Shared daily limit in minutes for [rule]'s category; null = unlimited. */
+    val categoryDailyLimitMinutes: Int? = null,
+    /** Combined usage today across all non-essential apps in [rule]'s category. */
+    val categoryUsedTodayMillis: Long = 0L,
 ) {
     val hasTemporaryAllowance: Boolean
         get() = allowanceRemainingMillis > 0L
@@ -40,8 +46,8 @@ data class AccessContext(
  *
  * Precedence: essential apps → whitelist → punishment → app blocked → parent's allowance for this
  * app (granted with the parent PIN on the device) → special device allowance → manually changed clock
- * → bedtime → learning mode → screen break → open required tasks → time window → daily limit (raised
- * by confirmed bonus tasks and redeemed rewards).
+ * → bedtime → learning mode → screen break → open required tasks → time window → daily limit →
+ * category daily limit (both raised by confirmed bonus tasks and redeemed rewards).
  *
  * Locks win over every allowance: punishment and blocked apps stay locked while an app or device
  * allowance runs; allowances only lift the time-based rules.
@@ -86,11 +92,14 @@ object AccessPolicyEngine {
             return AccessDecision.Blocked(BlockReason.TasksOpen(context.tasks.openRequiredCount))
         }
 
+        val isWeekendToday = context.holidayMode || context.time.isWeekend
+        val isWeekendYesterday = context.holidayMode || context.time.isWeekendYesterday
+
         if (rule.accessMode == AccessMode.TIME_WINDOW) {
             val time = context.time
-            val today = if (time.isWeekend) rule.weekendWindow else rule.weekdayWindow
+            val today = if (isWeekendToday) rule.weekendWindow else rule.weekdayWindow
             // Past midnight, a window that started yesterday still runs (e.g. Friday 20:00 – 01:00).
-            val yesterday = if (time.isWeekendYesterday) rule.weekendWindow else rule.weekdayWindow
+            val yesterday = if (isWeekendYesterday) rule.weekendWindow else rule.weekdayWindow
             val inside = today?.containsStartedToday(time.minuteOfDay) == true ||
                 yesterday?.containsStartedYesterday(time.minuteOfDay) == true
             if (!inside) {
@@ -98,9 +107,13 @@ object AccessPolicyEngine {
             }
         }
 
-        val limit = effectiveDailyLimitMinutes(rule.dailyLimitFor(context.time.isWeekend), context.tasks)
+        val limit = effectiveDailyLimitMinutes(rule.dailyLimitFor(isWeekendToday), context.tasks)
         if (limit != null && context.usedTodayMillis >= limit * MILLIS_PER_MINUTE) {
             return AccessDecision.Blocked(BlockReason.DailyLimitReached(limit))
+        }
+        val effectiveCatLimit = effectiveDailyLimitMinutes(context.categoryDailyLimitMinutes, context.tasks)
+        if (effectiveCatLimit != null && context.categoryUsedTodayMillis >= effectiveCatLimit * MILLIS_PER_MINUTE) {
+            return AccessDecision.Blocked(BlockReason.CategoryLimitReached(rule.category, effectiveCatLimit))
         }
         return AccessDecision.Allowed
     }
@@ -112,8 +125,9 @@ object AccessPolicyEngine {
     /**
      * Milliseconds until the decision for [context] can change at the earliest without any user
      * action: end of an allowance or quick-mode timer, a schedule or time-window boundary, midnight
-     * (weekday/weekend and usage reset) or the moment the daily limit is used up. Conservative: the
-     * decision may also stay the same at that point. Lets the guard sleep instead of polling.
+     * (weekday/weekend and usage reset) or the moment a daily or category limit is used up.
+     * Conservative: the decision may also stay the same at that point. Lets the guard sleep instead
+     * of polling.
      */
     fun nextChangeInMillis(context: AccessContext): Long {
         val time = context.time
@@ -139,9 +153,15 @@ object AccessPolicyEngine {
         if (rule.accessMode == AccessMode.TIME_WINDOW) {
             listOfNotNull(rule.weekdayWindow, rule.weekendWindow).forEach { candidates += millisUntilBoundary(it, time) }
         }
-        val limit = effectiveDailyLimitMinutes(rule.dailyLimitFor(context.time.isWeekend), context.tasks)
+        val isWeekendToday = context.holidayMode || context.time.isWeekend
+        val limit = effectiveDailyLimitMinutes(rule.dailyLimitFor(isWeekendToday), context.tasks)
         if (limit != null) {
             val left = limit * MILLIS_PER_MINUTE - context.usedTodayMillis
+            if (left > 0L) candidates += left
+        }
+        val effectiveCatLimit = effectiveDailyLimitMinutes(context.categoryDailyLimitMinutes, context.tasks)
+        if (effectiveCatLimit != null) {
+            val left = effectiveCatLimit * MILLIS_PER_MINUTE - context.categoryUsedTodayMillis
             if (left > 0L) candidates += left
         }
         return candidates.min()

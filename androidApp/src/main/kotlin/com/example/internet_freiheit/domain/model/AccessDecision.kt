@@ -12,6 +12,8 @@ sealed interface BlockReason {
 
     data class DailyLimitReached(val limitMinutes: Int) : BlockReason
 
+    data class CategoryLimitReached(val category: AppCategory, val limitMinutes: Int) : BlockReason
+
     data class LearningMode(val remainingMillis: Long?) : BlockReason
 
     /** [endMinuteOfDay] is set when the bedtime comes from the automatic schedule. */

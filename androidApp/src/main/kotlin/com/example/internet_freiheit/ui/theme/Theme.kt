@@ -109,14 +109,15 @@ data class StatusColors(
 )
 
 private val LightStatusColors = StatusColors(
-    allowed = Emerald600,
+    // Darkened so text/icons on white and Slate50 reach >= 4.5:1 contrast (WCAG 1.4.3).
+    allowed = Emerald700,
     onAllowed = Color.White,
     allowedContainer = Emerald100,
     onAllowedContainer = Emerald800,
     limited = Amber700,
     limitedContainer = Amber100,
     onLimitedContainer = Amber800,
-    blocked = Coral600,
+    blocked = Coral700,
     onBlocked = Color.White,
     blockedContainer = Coral100,
     onBlockedContainer = Coral800,

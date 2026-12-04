@@ -11,6 +11,7 @@ import com.example.internet_freiheit.domain.usecase.AllowSystemScreenVisitUseCas
 import com.example.internet_freiheit.domain.usecase.ObservePinConfiguredUseCase
 import com.example.internet_freiheit.ui.permissions.ProtectionItem
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,10 +53,11 @@ class SetupViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(SetupUiState())
     val uiState: StateFlow<SetupUiState> = _uiState.asStateFlow()
+    private var refreshJob: Job? = null
 
     init {
         viewModelScope.launch {
-            val status = statusRepository.currentStatus()
+            val status = statusRepository.fetchStatus()
             _uiState.value = SetupUiState(
                 isLoading = false,
                 step = SetupFlow.initialStep(observePinConfigured().first(), status),
@@ -68,8 +70,11 @@ class SetupViewModel @Inject constructor(
 
     /** Re-reads the permissions, e.g. after returning from a system screen. */
     fun refresh() {
-        val status = statusRepository.currentStatus()
-        _uiState.update { it.copy(status = status, missingOptional = SetupFlow.missingOptional(status)) }
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val status = statusRepository.fetchStatus()
+            _uiState.update { it.copy(status = status, missingOptional = SetupFlow.missingOptional(status)) }
+        }
     }
 
     fun onOpeningSystemScreen() = allowSystemScreenVisit()
