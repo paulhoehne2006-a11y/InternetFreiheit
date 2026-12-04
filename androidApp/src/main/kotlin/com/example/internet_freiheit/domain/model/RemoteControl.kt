@@ -76,7 +76,9 @@ object RemoteControlPolicy {
  * Wire format, chosen so an iPhone shortcut can build it with built-in actions only:
  * `v1;<WORD>;<minutes>;<ISO-8601 time>;<sha256hex(secret + ";" + first four fields)>`.
  *
- * Fields are parsed strictly, which also rules out length-extension tricks on the plain hash.
+ * The plain hash (instead of an HMAC) is a concession to the shortcut, which offers no HMAC action.
+ * It still resists length extension here: the secret comes first and a forged message would need
+ * extra bytes after the four fields, which the strict field parsing rejects.
  */
 object RemoteCommandCodec {
 

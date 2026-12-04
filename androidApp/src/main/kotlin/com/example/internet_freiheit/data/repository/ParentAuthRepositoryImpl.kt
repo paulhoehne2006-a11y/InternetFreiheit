@@ -48,6 +48,13 @@ class ParentAuthRepositoryImpl @Inject constructor(
 
     override suspend fun releaseLockoutRemainingMillis(): Long = remainingLockout(SecretKind.RELEASE_PIN)
 
+    override suspend fun isPinDisabled(): Boolean = isDisabled(SecretKind.PIN)
+
+    override suspend fun isReleaseDisabled(): Boolean = isDisabled(SecretKind.RELEASE_PIN)
+
+    private suspend fun isDisabled(kind: SecretKind): Boolean =
+        kind.disableable && LockoutPolicy.isDisabled(kind.lockout(dataStore.data.first()).level)
+
     private suspend fun remainingLockout(kind: SecretKind): Long = mutex.withLock {
         val state = dataStore.updateData { normalizeLockout(it, kind) }
         kind.lockout(state).timer()?.remainingMillis(clock.elapsedRealtime(), clock.bootCount()) ?: 0L
@@ -179,6 +186,10 @@ class ParentAuthRepositoryImpl @Inject constructor(
                 val now = clock.elapsedRealtime()
                 val bootCount = clock.bootCount()
 
+                if (kind.disableable && LockoutPolicy.isDisabled(lockout.level)) {
+                    outcome = PinVerificationResult.Disabled
+                    return@updateData state
+                }
                 val remaining = lockout.timer()?.remainingMillis(now, bootCount) ?: 0L
                 if (remaining > 0L) {
                     outcome = PinVerificationResult.LockedOut(remaining)
@@ -188,12 +199,19 @@ class ParentAuthRepositoryImpl @Inject constructor(
                 val accepted = accept(state)
                 if (accepted != null) {
                     outcome = PinVerificationResult.Success
-                    return@updateData kind.withLockout(accepted, StoredLockout())
+                    // The parents logged in: a release PIN the child disabled by guessing works again.
+                    val cleared = if (kind == SecretKind.PIN) accepted.copy(releaseLockout = StoredLockout()) else accepted
+                    return@updateData kind.withLockout(cleared, StoredLockout())
                 }
 
                 events += kind.failureEvent
                 val failedAttempts = lockout.failedAttempts + 1
-                if (failedAttempts >= LockoutPolicy.ATTEMPTS_PER_LEVEL) {
+                if (failedAttempts >= LockoutPolicy.ATTEMPTS_PER_LEVEL && kind.disableable && LockoutPolicy.isDisabled(lockout.level + 1)) {
+                    // No waiting time: the recovery code (sharing this lockout) must stay usable right away.
+                    events += TamperEventType.PIN_DISABLED
+                    outcome = PinVerificationResult.Disabled
+                    kind.withLockout(state, lockout.copy(failedAttempts = 0, level = lockout.level + 1).withTimer(null))
+                } else if (failedAttempts >= LockoutPolicy.ATTEMPTS_PER_LEVEL) {
                     val level = lockout.level + 1
                     val duration = LockoutPolicy.durationForLevel(level)
                     events += TamperEventType.PIN_LOCKOUT
@@ -209,7 +227,7 @@ class ParentAuthRepositoryImpl @Inject constructor(
             }
             outcome
         }
-        events.forEach { tamperLog.log(it) }
+        events.forEach { tamperLog.log(it, if (it == TamperEventType.PIN_DISABLED) kind.label else null) }
         return result
     }
 
@@ -233,6 +251,9 @@ class ParentAuthRepositoryImpl @Inject constructor(
         val failureEvent: TamperEventType,
         val lockout: (SecurityState) -> StoredLockout,
         val withLockout: (SecurityState, StoredLockout) -> SecurityState,
+        /** 4-digit secrets stop working after too many attempts; the 8-digit recovery code never does. */
+        val disableable: Boolean,
+        val label: String,
     ) {
         PIN(
             SecurityState::pinHash,
@@ -240,6 +261,8 @@ class ParentAuthRepositoryImpl @Inject constructor(
             TamperEventType.WRONG_PIN,
             SecurityState::parentLockout,
             SecurityState::withParentLockout,
+            disableable = true,
+            label = "Eltern-PIN",
         ),
         RECOVERY_CODE(
             SecurityState::recoveryHash,
@@ -247,6 +270,8 @@ class ParentAuthRepositoryImpl @Inject constructor(
             TamperEventType.WRONG_RECOVERY_CODE,
             SecurityState::parentLockout,
             SecurityState::withParentLockout,
+            disableable = false,
+            label = "Notfall-Code",
         ),
         RELEASE_PIN(
             SecurityState::releasePinHash,
@@ -254,6 +279,8 @@ class ParentAuthRepositoryImpl @Inject constructor(
             TamperEventType.WRONG_RELEASE_PIN,
             SecurityState::releaseLockout,
             { state, lockout -> state.copy(releaseLockout = lockout) },
+            disableable = true,
+            label = "Freigabe-PIN",
         ),
     }
 

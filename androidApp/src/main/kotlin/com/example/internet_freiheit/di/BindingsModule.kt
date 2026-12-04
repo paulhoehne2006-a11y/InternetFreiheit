@@ -10,6 +10,7 @@ import com.example.internet_freiheit.data.repository.RewardRepositoryImpl
 import com.example.internet_freiheit.data.repository.TaskRepositoryImpl
 import com.example.internet_freiheit.data.session.ParentSessionRepositoryImpl
 import com.example.internet_freiheit.data.settings.ProtectionSettingsRepositoryImpl
+import com.example.internet_freiheit.data.local.db.RoomTransactionRunner
 import com.example.internet_freiheit.data.system.AndroidClockSource
 import com.example.internet_freiheit.data.system.ClockIntegrityRepositoryImpl
 import com.example.internet_freiheit.data.system.ProtectionStatusRepositoryImpl
@@ -30,6 +31,7 @@ import com.example.internet_freiheit.domain.repository.RemoteControlRepository
 import com.example.internet_freiheit.service.RemoteControlClient
 import com.example.internet_freiheit.domain.repository.RewardRepository
 import com.example.internet_freiheit.domain.repository.TaskRepository
+import com.example.internet_freiheit.domain.repository.TransactionRunner
 import com.example.internet_freiheit.domain.repository.UsageRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.service.BreakTracker
@@ -89,6 +91,9 @@ abstract class BindingsModule {
 
     @Binds
     abstract fun bindRemoteControlLink(impl: RemoteControlClient): RemoteControlLink
+
+    @Binds
+    abstract fun bindTransactionRunner(impl: RoomTransactionRunner): TransactionRunner
 
     @Binds
     abstract fun bindClockIntegrityRepository(impl: ClockIntegrityRepositoryImpl): ClockIntegrityRepository

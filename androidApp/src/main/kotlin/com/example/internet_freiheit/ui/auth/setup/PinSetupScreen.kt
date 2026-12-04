@@ -134,6 +134,10 @@ fun PinSetupScreen(
                     R.string.pin_lock_locked_out_short,
                     durationText(error.remainingMillis),
                 )
+                PinSetupError.PinDisabled -> stringResource(R.string.pin_setup_error_pin_disabled)
+                PinSetupError.AuthorizationExpired -> stringResource(
+                    if (uiState.mode == PinSetupMode.RESET) R.string.pin_setup_error_reset_expired else R.string.pin_setup_error_change_expired,
+                )
                 null -> null
             }
             PinEntryLayout(
@@ -149,7 +153,9 @@ fun PinSetupScreen(
                 onDigit = onDigit,
                 onBackspace = onBackspace,
                 footer = {
-                    if (uiState.mode == PinSetupMode.CHANGE) {
+                    if (uiState.mode == PinSetupMode.RESET && uiState.error == PinSetupError.AuthorizationExpired) {
+                        TextButton(onClick = onCancel) { Text(stringResource(R.string.pin_setup_start_over)) }
+                    } else if (uiState.mode == PinSetupMode.CHANGE) {
                         TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
                     }
                 },

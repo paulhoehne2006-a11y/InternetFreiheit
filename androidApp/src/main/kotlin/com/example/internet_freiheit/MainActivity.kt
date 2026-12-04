@@ -1,5 +1,6 @@
 package com.example.internet_freiheit
 
+import com.example.internet_freiheit.R
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -20,8 +21,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // PIN, recovery code and parent settings must never appear in screenshots or the recents preview.
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // PIN, recovery code and parent settings must never appear in screenshots or the recents preview
+        // (debug builds excepted, see R.bool.secure_windows).
+        if (resources.getBoolean(R.bool.secure_windows)) {
+            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        }
 
         setContent {
             InternetFreiheitTheme {

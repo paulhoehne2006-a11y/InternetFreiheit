@@ -28,4 +28,6 @@ data class QuickModeStateEntity(
     val isScheduleEnabled: Boolean,
     @ColumnInfo(name = "updated_at")
     val updatedAtMillis: Long,
+    @ColumnInfo(name = "schedule_skipped_epoch_day")
+    val scheduleSkippedEpochDay: Long? = null,
 )

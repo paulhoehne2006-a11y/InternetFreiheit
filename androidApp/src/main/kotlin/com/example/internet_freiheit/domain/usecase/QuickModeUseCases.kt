@@ -4,6 +4,7 @@ import com.example.internet_freiheit.domain.engine.QuickModeEvaluator
 import com.example.internet_freiheit.domain.model.MonotonicTimer
 import com.example.internet_freiheit.domain.model.QuickMode
 import com.example.internet_freiheit.domain.model.TimeWindow
+import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import com.example.internet_freiheit.domain.repository.QuickModeRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.time.evaluationTime
@@ -11,9 +12,13 @@ import javax.inject.Inject
 
 class ActivateQuickModeUseCase @Inject constructor(
     private val repository: QuickModeRepository,
+    private val session: ParentSessionRepository,
     private val clock: ClockSource,
 ) {
-    /** @param durationMillis null = active until manually deactivated. */
+    /**
+     * @param durationMillis null = active until manually deactivated. Punishment also ends a running
+     *   special allowance: a lock always wins over it.
+     */
     suspend operator fun invoke(mode: QuickMode, durationMillis: Long?) {
         require(durationMillis == null || durationMillis > 0L) { "durationMillis must be positive" }
         val state = repository.getState(mode)
@@ -24,6 +29,34 @@ class ActivateQuickModeUseCase @Inject constructor(
                 updatedAtMillis = clock.currentTimeMillis(),
             ),
         )
+        if (mode == QuickMode.PUNISHMENT) session.endDeviceAllowance()
+    }
+}
+
+/** Adds [extraMillis] to a mode running with a timer; false if it is not running with one. */
+class ExtendQuickModeUseCase @Inject constructor(
+    private val repository: QuickModeRepository,
+    private val clock: ClockSource,
+) {
+    suspend operator fun invoke(mode: QuickMode, extraMillis: Long): Boolean {
+        require(extraMillis > 0L) { "extraMillis must be positive" }
+        val state = repository.getState(mode)
+        val time = clock.evaluationTime()
+        val extended = QuickModeEvaluator.extend(state, extraMillis, time) ?: return false
+        repository.saveState(extended.copy(updatedAtMillis = clock.currentTimeMillis()))
+        return true
+    }
+}
+
+/** Ends the running occurrence of a mode's schedule (e.g. tonight's bedtime); the next one applies again. */
+class EndScheduledModeTodayUseCase @Inject constructor(
+    private val repository: QuickModeRepository,
+    private val clock: ClockSource,
+) {
+    suspend operator fun invoke(mode: QuickMode) {
+        val state = repository.getState(mode)
+        val startDay = QuickModeEvaluator.scheduleOccurrenceStartDay(state, clock.evaluationTime()) ?: return
+        repository.saveState(state.copy(scheduleSkippedEpochDay = startDay, updatedAtMillis = clock.currentTimeMillis()))
     }
 }
 

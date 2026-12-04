@@ -64,6 +64,8 @@ class GetReleasePinLockoutUseCase @Inject constructor(
     private val auth: ParentAuthRepository,
 ) {
     suspend operator fun invoke(): Long = auth.releaseLockoutRemainingMillis()
+
+    suspend fun isDisabled(): Boolean = auth.isReleaseDisabled()
 }
 
 /**

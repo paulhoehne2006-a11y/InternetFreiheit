@@ -251,14 +251,48 @@ class PolicyEngineTest {
     }
 
     @Test
-    fun deviceAllowancePausesEveryLock() {
-        val punishment = listOf(activeMode(QuickMode.PUNISHMENT))
-        val blocked = rule(accessMode = AccessMode.BLOCKED)
+    fun deviceAllowanceLiftsTimeRulesButNotLocks() {
+        val allowance = 60_000L
+        // Time-based rules are lifted.
+        listOf(
+            context(rule(), tasks = TaskEffect(3, 0), deviceAllowanceMillis = allowance),
+            context(rule(), quickModes = listOf(activeMode(QuickMode.BEDTIME)), deviceAllowanceMillis = allowance),
+            context(rule(), quickModes = listOf(activeMode(QuickMode.LEARNING)), deviceAllowanceMillis = allowance),
+            context(rule(limit = 10), usedMillis = 20 * 60_000L, deviceAllowanceMillis = allowance),
+            context(rule(accessMode = AccessMode.TIME_WINDOW, weekday = TimeWindow.of(14, 0, 15, 0)), deviceAllowanceMillis = allowance),
+        ).forEach { assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(it)) }
+
+        // Locks win: punishment and blocked apps stay locked.
         assertEquals(
-            AccessDecision.Allowed,
-            AccessPolicyEngine.evaluate(
-                context(blocked, quickModes = punishment, tasks = TaskEffect(3, 0), deviceAllowanceMillis = 60_000L),
-            ),
+            AccessDecision.Blocked(BlockReason.Punishment(null)),
+            AccessPolicyEngine.evaluate(context(rule(), quickModes = listOf(activeMode(QuickMode.PUNISHMENT)), deviceAllowanceMillis = allowance)),
+        )
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.AppBlocked),
+            AccessPolicyEngine.evaluate(context(rule(accessMode = AccessMode.BLOCKED), deviceAllowanceMillis = allowance)),
+        )
+    }
+
+    @Test
+    fun parentAllowanceForOneAppBeatsEveryLock() {
+        val punished = context(rule(accessMode = AccessMode.BLOCKED), quickModes = listOf(activeMode(QuickMode.PUNISHMENT)), allowance = true)
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(punished))
+    }
+
+    @Test
+    fun windowPastMidnightBelongsToTheDayItStarted() {
+        // Friday 20:00 – 01:00 on weekdays, no window at the weekend.
+        val rule = rule(accessMode = AccessMode.TIME_WINDOW, weekday = TimeWindow.of(20, 0, 1, 0), weekend = null)
+        val saturdayHalfPastMidnight = time(LocalDateTime.of(2026, 12, 5, 0, 30))
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(rule, time = saturdayHalfPastMidnight)))
+        // Saturday 20:00 – 01:00 at the weekend only: Monday 00:30 still belongs to Sunday.
+        val weekendRule = rule(accessMode = AccessMode.TIME_WINDOW, weekday = null, weekend = TimeWindow.of(20, 0, 1, 0))
+        val mondayHalfPastMidnight = time(LocalDateTime.of(2026, 12, 7, 0, 30))
+        assertEquals(AccessDecision.Allowed, AccessPolicyEngine.evaluate(context(weekendRule, time = mondayHalfPastMidnight)))
+        // Monday 20:30 has no weekday window.
+        assertEquals(
+            AccessDecision.Blocked(BlockReason.NotAllowedToday),
+            AccessPolicyEngine.evaluate(context(weekendRule, time = time(LocalDateTime.of(2026, 12, 7, 20, 30)))),
         )
     }
 

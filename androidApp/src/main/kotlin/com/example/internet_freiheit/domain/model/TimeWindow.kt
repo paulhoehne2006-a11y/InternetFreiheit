@@ -25,6 +25,13 @@ data class TimeWindow(
             minuteOfDay in startMinuteOfDay until endMinuteOfDay
         }
 
+    /** [minuteOfDay] lies in the occurrence of this window that started today. */
+    fun containsStartedToday(minuteOfDay: Int): Boolean =
+        if (crossesMidnight) minuteOfDay >= startMinuteOfDay else minuteOfDay in startMinuteOfDay until endMinuteOfDay
+
+    /** [minuteOfDay] lies in the part after midnight of the occurrence that started yesterday. */
+    fun containsStartedYesterday(minuteOfDay: Int): Boolean = crossesMidnight && minuteOfDay < endMinuteOfDay
+
     companion object {
         const val MINUTES_PER_DAY = 24 * 60
 

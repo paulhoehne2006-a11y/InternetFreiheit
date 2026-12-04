@@ -9,7 +9,10 @@ import com.example.internet_freiheit.service.WatchdogWorker
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.launch
 
-/** Starts the guard right after a restart and records the restart in the tamper log. */
+/**
+ * Starts the guard right after a restart and records the restart in the tamper log, once per boot:
+ * a forged boot broadcast from another app neither fakes a log entry nor does any harm.
+ */
 class BootCompletedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -20,7 +23,12 @@ class BootCompletedReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         entryPoint.applicationScope().launch {
             try {
-                entryPoint.tamperLogRepository().log(TamperEventType.DEVICE_REBOOT)
+                val bootCount = entryPoint.clockSource().bootCount()
+                val store = entryPoint.guardStateStore()
+                if (bootCount < 0 || bootCount != store.lastLoggedBootCount) {
+                    store.lastLoggedBootCount = bootCount
+                    entryPoint.tamperLogRepository().log(TamperEventType.DEVICE_REBOOT)
+                }
                 entryPoint.guardHousekeeping().runFullMaintenance()
             } finally {
                 pendingResult.finish()

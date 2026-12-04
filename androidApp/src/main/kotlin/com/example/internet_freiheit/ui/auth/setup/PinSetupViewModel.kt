@@ -33,6 +33,12 @@ sealed interface PinSetupError {
     data class WrongCurrentPin(val attemptsBeforeLockout: Int) : PinSetupError
 
     data class LockedOut(val remainingMillis: Long) : PinSetupError
+
+    /** The current PIN is disabled after too many wrong attempts; a reset needs the recovery code. */
+    data object PinDisabled : PinSetupError
+
+    /** The 10-minute window after entering the current PIN or recovery code ran out. */
+    data object AuthorizationExpired : PinSetupError
 }
 
 data class PinSetupUiState(
@@ -93,7 +99,9 @@ class PinSetupViewModel @Inject constructor(
     }
 
     fun onCancel() {
-        if (mode == PinSetupMode.CHANGE && _uiState.value.step != PinSetupStep.RECOVERY_CODE) {
+        val state = _uiState.value
+        val canLeave = mode == PinSetupMode.CHANGE || state.error == PinSetupError.AuthorizationExpired
+        if (canLeave && state.step != PinSetupStep.RECOVERY_CODE) {
             _uiState.update { it.copy(isAborted = true) }
         }
     }
@@ -126,6 +134,7 @@ class PinSetupViewModel @Inject constructor(
                 }
                 is PinVerificationResult.Invalid -> failCurrent(PinSetupError.WrongCurrentPin(result.attemptsBeforeLockout))
                 is PinVerificationResult.LockedOut -> failCurrent(PinSetupError.LockedOut(result.remainingMillis))
+                PinVerificationResult.Disabled -> failCurrent(PinSetupError.PinDisabled)
             }
         }
     }
@@ -154,8 +163,20 @@ class PinSetupViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IllegalStateException) {
-                // PIN already configured or authorization expired.
-                _uiState.update { it.copy(isBusy = false, isAborted = true) }
+                when (mode) {
+                    // A PIN exists already (e.g. set up in another window): nothing left to do here.
+                    PinSetupMode.INITIAL -> _uiState.update { it.copy(isBusy = false, isAborted = true) }
+                    // The authorization ran out: ask for the current PIN again instead of leaving silently.
+                    PinSetupMode.CHANGE -> {
+                        restartWithError(PinSetupError.AuthorizationExpired)
+                        _uiState.update { it.copy(isBusy = false, step = PinSetupStep.CURRENT) }
+                    }
+                    // The recovery code has to be entered again; the screen offers to start over.
+                    PinSetupMode.RESET -> {
+                        restartWithError(PinSetupError.AuthorizationExpired)
+                        _uiState.update { it.copy(isBusy = false) }
+                    }
+                }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isBusy = false) }
                 restartWithError(PinSetupError.SaveFailed)

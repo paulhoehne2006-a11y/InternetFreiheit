@@ -25,11 +25,32 @@ object QuickModeEvaluator {
             val remaining = timer.remainingMillis(time.elapsedRealtime, time.bootCount)
             if (remaining > 0L) return ActiveQuickMode(state.mode, remainingMillis = remaining, scheduledEndMinuteOfDay = null)
         }
+        val startDay = scheduleOccurrenceStartDay(state, time) ?: return null
+        if (startDay == state.scheduleSkippedEpochDay) return null
+        return ActiveQuickMode(state.mode, remainingMillis = null, scheduledEndMinuteOfDay = state.schedule?.endMinuteOfDay)
+    }
+
+    /** Start day (epoch day) of the schedule occurrence running now; null outside the schedule. */
+    fun scheduleOccurrenceStartDay(state: QuickModeState, time: EvaluationTime): Long? {
         val schedule = state.schedule
-        if (state.isScheduleEnabled && schedule != null && schedule.contains(time.minuteOfDay)) {
-            return ActiveQuickMode(state.mode, remainingMillis = null, scheduledEndMinuteOfDay = schedule.endMinuteOfDay)
+        if (!state.isScheduleEnabled || schedule == null) return null
+        val today = time.dateTime.toLocalDate().toEpochDay()
+        return when {
+            schedule.containsStartedToday(time.minuteOfDay) -> today
+            schedule.containsStartedYesterday(time.minuteOfDay) -> today - 1
+            else -> null
         }
-        return null
+    }
+
+    /**
+     * [state] with [extraMillis] more on its running timer, or null if the mode is not running with
+     * a timer. The timer is checkpointed first, so the extension counts from now.
+     */
+    fun extend(state: QuickModeState, extraMillis: Long, time: EvaluationTime): QuickModeState? {
+        val timer = state.timer ?: return null
+        if (!state.isActive || timer.isExpired(time.elapsedRealtime, time.bootCount)) return null
+        val current = timer.checkpoint(time.elapsedRealtime, time.bootCount)
+        return state.copy(timer = current.copy(durationMillis = current.durationMillis + extraMillis))
     }
 
     /** True if the mode was manually activated with a duration that has run out. */

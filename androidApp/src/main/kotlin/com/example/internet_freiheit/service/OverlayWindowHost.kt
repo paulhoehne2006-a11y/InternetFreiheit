@@ -1,5 +1,6 @@
 package com.example.internet_freiheit.service
 
+import com.example.internet_freiheit.R
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
@@ -88,7 +89,7 @@ class OverlayWindowHost(
         windowType,
         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-            WindowManager.LayoutParams.FLAG_SECURE,
+            (if (context.resources.getBoolean(R.bool.secure_windows)) WindowManager.LayoutParams.FLAG_SECURE else 0),
         PixelFormat.TRANSLUCENT,
     ).apply {
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS

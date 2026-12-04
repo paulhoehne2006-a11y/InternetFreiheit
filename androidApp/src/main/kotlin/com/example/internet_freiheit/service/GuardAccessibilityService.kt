@@ -1,6 +1,7 @@
 package com.example.internet_freiheit.service
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
@@ -57,6 +58,7 @@ class GuardAccessibilityService : AccessibilityService() {
     private var lastSettingsCheckAt = 0L
     private var lastSettingsLogAt = 0L
     private var lastMultiWindowLogAt = 0L
+    private var lastMultiWindowCheckAt = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -160,17 +162,23 @@ class GuardAccessibilityService : AccessibilityService() {
     private fun checkMultiWindow() {
         val allWindows = windows
         val splitScreen = allWindows.any { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER }
-        // Cheap pre-filter: window roots are only fetched (an IPC call each) in split screen or PiP.
+        // App windows next to the focused one: split screen, picture-in-picture and freeform/pop-up
+        // windows. A full-screen window that is not focused is an app closing or opening, not a second
+        // app on screen, so it is left alone. Window roots (an IPC call each) are only fetched for these.
         val candidates = allWindows.filter {
-            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (splitScreen || it.isInPictureInPictureMode)
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                (splitScreen || it.isInPictureInPictureMode || (!it.isFocused && !it.coversScreen()))
         }
         if (candidates.isEmpty()) {
             lastMultiWindowPackages = emptySet()
             return
         }
         val packages = candidates.mapNotNull { window -> window.root?.packageName?.toString()?.let { it to window } }.toMap()
-        if (packages.keys == lastMultiWindowPackages) return
+        val now = SystemClock.elapsedRealtime()
+        // Same windows as last time: re-check only now and then, as their decisions may change meanwhile.
+        if (packages.keys == lastMultiWindowPackages && now - lastMultiWindowCheckAt < MULTI_WINDOW_RECHECK_MILLIS) return
         lastMultiWindowPackages = packages.keys
+        lastMultiWindowCheckAt = now
         packages.forEach { (packageName, window) ->
             if (packageName == this.packageName) return@forEach
             val pictureInPicture = window.isInPictureInPictureMode
@@ -186,6 +194,12 @@ class GuardAccessibilityService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    private fun AccessibilityWindowInfo.coversScreen(): Boolean {
+        val bounds = Rect().also(::getBoundsInScreen)
+        val metrics = resources.displayMetrics
+        return bounds.width() >= metrics.widthPixels * FULL_SCREEN_FRACTION && bounds.height() >= metrics.heightPixels * FULL_SCREEN_FRACTION
     }
 
     /** Best effort: closes a PiP window through its dismiss action or close button. */
@@ -235,6 +249,10 @@ class GuardAccessibilityService : AccessibilityService() {
         const val BASE_EVENT_TYPES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
         const val SETTINGS_CHECK_THROTTLE_MILLIS = 400L
         const val LOG_DEBOUNCE_MILLIS = 10_000L
+        const val MULTI_WINDOW_RECHECK_MILLIS = 60_000L
+
+        /** A window this large in both directions counts as full screen (ignores system bars). */
+        const val FULL_SCREEN_FRACTION = 0.85
         const val NO_WINDOW = -1
         val CLOSE_LABELS = listOf("Schließen", "Close", "Beenden", "Dismiss")
     }

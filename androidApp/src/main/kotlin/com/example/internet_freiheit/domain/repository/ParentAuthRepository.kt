@@ -12,6 +12,9 @@ interface ParentAuthRepository {
     /** Remaining lockout in milliseconds, 0 if none is active. */
     suspend fun lockoutRemainingMillis(): Long
 
+    /** The parent PIN is disabled after too many wrong attempts; only the recovery code opens. */
+    suspend fun isPinDisabled(): Boolean
+
     /** Stores the first parent PIN and returns the newly generated recovery code. Fails if a PIN exists. */
     suspend fun setupInitialPin(pin: String): RecoveryCode
 
@@ -48,4 +51,7 @@ interface ParentAuthRepository {
 
     /** Remaining lockout of the release PIN in milliseconds, 0 if none is active. */
     suspend fun releaseLockoutRemainingMillis(): Long
+
+    /** The release PIN or code is disabled after too many wrong attempts, until the parents log in. */
+    suspend fun isReleaseDisabled(): Boolean
 }

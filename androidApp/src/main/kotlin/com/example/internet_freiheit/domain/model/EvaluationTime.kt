@@ -13,5 +13,11 @@ data class EvaluationTime(
         get() = dateTime.hour * 60 + dateTime.minute
 
     val isWeekend: Boolean
-        get() = dateTime.dayOfWeek == DayOfWeek.SATURDAY || dateTime.dayOfWeek == DayOfWeek.SUNDAY
+        get() = dateTime.dayOfWeek.isWeekend()
+
+    /** Day type of yesterday, which still rules the part of a window that runs past midnight. */
+    val isWeekendYesterday: Boolean
+        get() = dateTime.dayOfWeek.minus(1).isWeekend()
+
+    private fun DayOfWeek.isWeekend(): Boolean = this == DayOfWeek.SATURDAY || this == DayOfWeek.SUNDAY
 }

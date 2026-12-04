@@ -15,13 +15,10 @@ import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
 import com.example.internet_freiheit.domain.usecase.ComputeInternetPolicyUseCase
 import dagger.hilt.android.AndroidEntryPoint
-import com.example.internet_freiheit.domain.repository.ParentSessionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,15 +47,11 @@ class InternetBlockerVpnService : VpnService() {
     @Inject
     lateinit var guardState: GuardStateStore
 
-    @Inject
-    lateinit var session: ParentSessionRepository
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
     private var tunnel: ParcelFileDescriptor? = null
     private var drainThread: Thread? = null
     private var appliedPolicy: InternetPolicy? = null
-    private var allowanceEndJob: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         scope.launch { applyCurrentPolicy() }
@@ -96,18 +89,6 @@ class InternetBlockerVpnService : VpnService() {
             appliedPolicy = policy
         }
         guardState.vpnLockdownEnabled = isLockdownEnabled
-        scheduleAllowanceEnd()
-    }
-
-    /** A special allowance lifts the internet locks; restore them exactly when it ends. */
-    private fun scheduleAllowanceEnd() {
-        allowanceEndJob?.cancel()
-        val remaining = session.deviceAllowanceRemainingMillis()
-        if (remaining <= 0L) return
-        allowanceEndJob = scope.launch {
-            delay(remaining + ALLOWANCE_END_SLACK_MILLIS)
-            applyCurrentPolicy()
-        }
     }
 
     private fun establishTunnel(policy: InternetPolicy): ParcelFileDescriptor? {
@@ -192,7 +173,6 @@ class InternetBlockerVpnService : VpnService() {
         private const val TUN_ADDRESS_V4 = "10.215.173.1"
         private const val TUN_ADDRESS_V6 = "fdcf:7e2b:52a1::1"
         private const val MTU = 1500
-        private const val ALLOWANCE_END_SLACK_MILLIS = 500L
 
         /** True while a tunnel of this process is established; lets the guard restart a lost VPN quickly. */
         @Volatile

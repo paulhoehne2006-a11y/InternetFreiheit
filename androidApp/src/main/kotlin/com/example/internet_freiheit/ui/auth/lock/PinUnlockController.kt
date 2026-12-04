@@ -34,6 +34,9 @@ sealed interface LockFeedback {
     data class WrongSecret(val attemptsBeforeLockout: Int) : LockFeedback
 
     data object VerificationFailed : LockFeedback
+
+    /** The asked-for PIN is disabled after too many wrong attempts. */
+    data object SecretDisabled : LockFeedback
 }
 
 /** Which secret is asked for; decides the texts of the PIN screen. */
@@ -58,12 +61,19 @@ data class PinLockUiState(
     val errorEventId: Long = 0L,
     val isUnlocked: Boolean = false,
     val isRecoveryVerified: Boolean = false,
+    /** False until the input mode and lockout are known, so no early digit is checked in the wrong mode. */
+    val isReady: Boolean = false,
+    /** The PIN (or release code) is disabled; only the recovery code, if offered, still works. */
+    val isSecretDisabled: Boolean = false,
 ) {
     val isLockedOut: Boolean
         get() = lockoutRemainingMillis > 0L
 
+    val isInputDisabled: Boolean
+        get() = isSecretDisabled && mode != LockInputMode.RECOVERY_CODE
+
     val acceptsInput: Boolean
-        get() = !isVerifying && !isLockedOut && !isUnlocked && !isRecoveryVerified
+        get() = isReady && !isVerifying && !isLockedOut && !isUnlocked && !isRecoveryVerified && !isInputDisabled
 }
 
 /**
@@ -73,6 +83,7 @@ data class PinLockUiState(
  * @param verifyPin checks the PIN and performs the protected action on success.
  * @param verifyRecoveryCode null if the recovery code cannot be used here.
  * @param resolveMode decides the input mode before the first input, e.g. PIN or authenticator code.
+ * @param isDisabled whether the PIN is disabled after too many wrong attempts.
  */
 class PinUnlockController(
     private val scope: CoroutineScope,
@@ -82,6 +93,7 @@ class PinUnlockController(
     private val getLockout: suspend () -> Long,
     private val clock: ClockSource,
     resolveMode: (suspend () -> LockInputMode)? = null,
+    isDisabled: suspend () -> Boolean = { false },
 ) {
     private val _uiState = MutableStateFlow(PinLockUiState(purpose = purpose))
     val uiState: StateFlow<PinLockUiState> = _uiState.asStateFlow()
@@ -96,8 +108,10 @@ class PinUnlockController(
                 input = ""
                 _uiState.update { it.copy(mode = mode, enteredDigits = 0) }
             }
+            if (isDisabled()) onSecretDisabled()
             val remaining = getLockout()
             if (remaining > 0L) startLockoutCountdown(remaining)
+            _uiState.update { it.copy(isReady = true) }
         }
     }
 
@@ -122,7 +136,7 @@ class PinUnlockController(
             it.copy(
                 mode = if (it.mode == LockInputMode.PIN) LockInputMode.RECOVERY_CODE else LockInputMode.PIN,
                 enteredDigits = 0,
-                feedback = null,
+                feedback = if (it.isSecretDisabled) LockFeedback.SecretDisabled else null,
             )
         }
     }
@@ -156,8 +170,25 @@ class PinUnlockController(
                     failWith(feedback = null)
                     startLockoutCountdown(result.remainingMillis)
                 }
+                PinVerificationResult.Disabled -> {
+                    failWith(feedback = null)
+                    onSecretDisabled()
+                }
                 null -> failWith(LockFeedback.VerificationFailed)
             }
+        }
+    }
+
+    /** Switches straight to the recovery code where it is offered. */
+    private fun onSecretDisabled() {
+        input = ""
+        _uiState.update {
+            it.copy(
+                isSecretDisabled = true,
+                mode = if (verifyRecoveryCode != null) LockInputMode.RECOVERY_CODE else it.mode,
+                enteredDigits = 0,
+                feedback = LockFeedback.SecretDisabled,
+            )
         }
     }
 
@@ -206,11 +237,20 @@ class PinUnlockControllerFactory @Inject constructor(
         verifyRecoveryCode = { verifyRecoveryCode(it) },
         getLockout = { getPinLockout() },
         clock = clock,
+        isDisabled = { getPinLockout.isDisabled() },
     )
 
     /** Parent PIN that authorizes a single [action] without opening the parent session. */
     fun createParentConfirmation(scope: CoroutineScope, action: suspend (pin: String) -> PinVerificationResult) =
-        PinUnlockController(scope, PinPurpose.PARENT_CONFIRM, action, verifyRecoveryCode = null, getLockout = { getPinLockout() }, clock = clock)
+        PinUnlockController(
+            scope = scope,
+            purpose = PinPurpose.PARENT_CONFIRM,
+            verifyPin = action,
+            verifyRecoveryCode = null,
+            getLockout = { getPinLockout() },
+            clock = clock,
+            isDisabled = { getPinLockout.isDisabled() },
+        )
 
     /** Release PIN or authenticator code, whichever is set up, that authorizes a single [action]. */
     fun createRelease(scope: CoroutineScope, action: suspend (pin: String) -> PinVerificationResult) = PinUnlockController(
@@ -223,5 +263,6 @@ class PinUnlockControllerFactory @Inject constructor(
         resolveMode = {
             if (observeReleaseMethod().first() == ReleaseMethod.AUTHENTICATOR) LockInputMode.AUTHENTICATOR else LockInputMode.PIN
         },
+        isDisabled = { getReleasePinLockout.isDisabled() },
     )
 }

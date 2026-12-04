@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.example.internet_freiheit.domain.model.BreakSnapshot
+import com.example.internet_freiheit.domain.model.ClockDriftPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,6 +48,11 @@ class GuardStateStore @Inject constructor(
         get() = prefs.getBoolean(KEY_VPN_LOCKDOWN, false)
         set(value) = prefs.edit { putBoolean(KEY_VPN_LOCKDOWN, value) }
 
+    /** Boot whose restart was logged last, so each boot is logged once. */
+    var lastLoggedBootCount: Int
+        get() = prefs.getInt(KEY_LAST_LOGGED_BOOT, Int.MIN_VALUE)
+        set(value) = prefs.edit { putInt(KEY_LAST_LOGGED_BOOT, value) }
+
     var lastTimeZoneId: String?
         get() = prefs.getString(KEY_TIME_ZONE, null)
         set(value) = prefs.edit { putString(KEY_TIME_ZONE, value) }
@@ -69,6 +75,23 @@ class GuardStateStore @Inject constructor(
     var protectedDataResetNotice: Boolean
         get() = prefs.getBoolean(KEY_DATA_RESET_NOTICE, false)
         set(value) = prefs.edit { putBoolean(KEY_DATA_RESET_NOTICE, value) }
+
+    fun readClockReference(): ClockDriftPolicy.Reference? {
+        if (!prefs.contains(KEY_CLOCK_REF_OFFSET)) return null
+        return ClockDriftPolicy.Reference(
+            offsetMillis = prefs.getLong(KEY_CLOCK_REF_OFFSET, 0L),
+            bootCount = prefs.getInt(KEY_CLOCK_REF_BOOT_COUNT, -1),
+            elapsedRealtime = prefs.getLong(KEY_CLOCK_REF_ELAPSED, 0L),
+        )
+    }
+
+    fun writeClockReference(reference: ClockDriftPolicy.Reference) {
+        prefs.edit {
+            putLong(KEY_CLOCK_REF_OFFSET, reference.offsetMillis)
+            putInt(KEY_CLOCK_REF_BOOT_COUNT, reference.bootCount)
+            putLong(KEY_CLOCK_REF_ELAPSED, reference.elapsedRealtime)
+        }
+    }
 
     fun readBreakSnapshot(): BreakSnapshot? {
         if (!prefs.contains(KEY_BREAK_BOOT_COUNT)) return null
@@ -105,6 +128,10 @@ class GuardStateStore @Inject constructor(
         const val KEY_ACCESSIBILITY_ENABLED = "accessibility_enabled"
         const val KEY_TIME_ZONE = "time_zone"
         const val KEY_VPN_LOCKDOWN = "vpn_lockdown"
+        const val KEY_LAST_LOGGED_BOOT = "last_logged_boot"
+        const val KEY_CLOCK_REF_OFFSET = "clock_ref_offset"
+        const val KEY_CLOCK_REF_BOOT_COUNT = "clock_ref_boot_count"
+        const val KEY_CLOCK_REF_ELAPSED = "clock_ref_elapsed"
         const val KEY_DATA_RESET_LOG_PENDING = "data_reset_log_pending"
         const val KEY_DATA_RESET_NOTICE = "data_reset_notice"
         const val KEY_BREAK_BOOT_COUNT = "break_boot_count"

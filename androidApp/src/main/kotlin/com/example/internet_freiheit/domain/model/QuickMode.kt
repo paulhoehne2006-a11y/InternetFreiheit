@@ -16,6 +16,8 @@ enum class QuickMode {
  *
  * @property timer remaining lock duration; null while inactive or when active until manual deactivation.
  * @property schedule automatic daily window (used by [QuickMode.BEDTIME]).
+ * @property scheduleSkippedEpochDay start day of a schedule occurrence the parent ended early; that
+ *   occurrence stays off, the next one applies again.
  */
 data class QuickModeState(
     val mode: QuickMode,
@@ -24,6 +26,7 @@ data class QuickModeState(
     val schedule: TimeWindow?,
     val isScheduleEnabled: Boolean,
     val updatedAtMillis: Long,
+    val scheduleSkippedEpochDay: Long? = null,
 ) {
     companion object {
         val DEFAULT_BEDTIME_WINDOW: TimeWindow = TimeWindow.of(20, 30, 7, 0)

@@ -25,6 +25,9 @@ enum class TamperEventType {
 
     /** Stored PIN or protection settings were unreadable and had to be reset. */
     PROTECTED_DATA_RESET,
+
+    /** A PIN was disabled after too many wrong attempts in a row. */
+    PIN_DISABLED,
 }
 
 data class TamperLogEntry(

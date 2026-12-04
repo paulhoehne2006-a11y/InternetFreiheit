@@ -72,6 +72,7 @@ fun QuickModeStateEntity.toDomain(): QuickModeState {
         schedule = timeWindowOrNull(scheduleStartMinute, scheduleEndMinute),
         isScheduleEnabled = isScheduleEnabled,
         updatedAtMillis = updatedAtMillis,
+        scheduleSkippedEpochDay = scheduleSkippedEpochDay,
     )
 }
 
@@ -86,6 +87,7 @@ fun QuickModeState.toEntity(): QuickModeStateEntity = QuickModeStateEntity(
     scheduleEndMinute = schedule?.endMinuteOfDay,
     isScheduleEnabled = isScheduleEnabled,
     updatedAtMillis = updatedAtMillis,
+    scheduleSkippedEpochDay = scheduleSkippedEpochDay,
 )
 
 fun TamperLogEntryEntity.toDomain(): TamperLogEntry = TamperLogEntry(

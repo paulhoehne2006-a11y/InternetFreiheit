@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keeps PIN, recovery code and lock screens out of screenshots and the recents preview. -->
+    <bool name="secure_windows">true</bool>
+</resources>

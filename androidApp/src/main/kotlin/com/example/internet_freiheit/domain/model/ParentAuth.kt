@@ -7,6 +7,12 @@ sealed interface PinVerificationResult {
     data class Invalid(val attemptsBeforeLockout: Int) : PinVerificationResult
 
     data class LockedOut(val remainingMillis: Long) : PinVerificationResult
+
+    /**
+     * Too many wrong attempts in a row: the PIN is not accepted any more. The parent PIN opens again
+     * with the recovery code, the release PIN after the parents logged in.
+     */
+    data object Disabled : PinVerificationResult
 }
 
 /** How the child redeems a special allowance. */

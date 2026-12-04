@@ -91,7 +91,8 @@ fun InternetFreiheitNavHost(
                 onAborted = {
                     when (mode) {
                         PinSetupMode.CHANGE, PinSetupMode.INITIAL -> navController.popBackStack()
-                        PinSetupMode.RESET -> navController.navigateClearingBackStack(AppRoute.ChildHome)
+                        // Back to the PIN screen, where the recovery code can be entered again.
+                        PinSetupMode.RESET -> navController.navigateClearingBackStack(AppRoute.PinLock)
                     }
                 },
             )

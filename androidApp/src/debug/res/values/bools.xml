@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug builds allow screenshots so the UI can be checked on emulators and in tests. -->
+    <bool name="secure_windows">false</bool>
+</resources>

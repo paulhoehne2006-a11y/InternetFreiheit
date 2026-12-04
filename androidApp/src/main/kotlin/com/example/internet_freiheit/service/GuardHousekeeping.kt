@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import com.example.internet_freiheit.data.system.GuardStateStore
+import com.example.internet_freiheit.domain.model.ClockDriftPolicy
 import com.example.internet_freiheit.domain.model.RewardPolicy
 import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
@@ -43,7 +44,8 @@ class GuardHousekeeping @Inject constructor(
      * so a sleeping device is no interruption) and jumps of the system clock.
      *
      * A clock set by hand (automatic time off, no parent present) locks the apps until a parent
-     * confirms the time. Time zone changes, e.g. on holiday, only get logged.
+     * confirms the time, also when moved in small steps (see [ClockDriftPolicy]). A time zone set by
+     * hand locks as well; an automatic time zone change, e.g. on holiday, only gets logged.
      */
     suspend fun heartbeat() = mutex.withLock {
         val uptime = SystemClock.uptimeMillis()
@@ -59,17 +61,28 @@ class GuardHousekeeping @Inject constructor(
             val jump = wallOffset - last.wallClockOffsetMillis
             if (abs(jump) > TIME_JUMP_THRESHOLD_MILLIS) {
                 tamperLog.log(TamperEventType.SYSTEM_TIME_CHANGED, (if (jump > 0) "+" else "−") + context.resources.durationText(abs(jump)))
-                if (!isAutoTimeEnabled() && !session.isUnlocked.value && !session.hasSettingsAccess()) clockIntegrity.markChanged()
             }
         }
-        // The network time is trusted again, so there is nothing left to confirm.
-        if (clockIntegrity.clockChanged.value && isAutoTimeEnabled()) clockIntegrity.clear()
+        val parentPresent = session.isUnlocked.value || session.hasSettingsAccess()
+        val drift = ClockDriftPolicy.check(
+            reference = stateStore.readClockReference(),
+            wallMillis = wallOffset + elapsed,
+            elapsedRealtime = elapsed,
+            bootCount = bootCount,
+            trusted = isAutoTimeEnabled() || parentPresent,
+        )
+        stateStore.writeClockReference(drift.reference)
+        if (drift.manualChange) clockIntegrity.markChanged()
+
         val zone = ZoneId.systemDefault().id
         val lastZone = stateStore.lastTimeZoneId
         if (lastZone != null && lastZone != zone) {
             tamperLog.log(TamperEventType.SYSTEM_TIME_CHANGED, "$lastZone → $zone")
+            if (!isAutoTimeZoneEnabled() && !parentPresent) clockIntegrity.markChanged()
         }
         stateStore.lastTimeZoneId = zone
+        // Time and time zone come from the network again, so there is nothing left to confirm.
+        if (clockIntegrity.clockChanged.value && isAutoTimeEnabled() && isAutoTimeZoneEnabled()) clockIntegrity.clear()
         stateStore.writeHeartbeat(GuardStateStore.Heartbeat(uptime, bootCount, wallOffset))
     }
 
@@ -98,6 +111,9 @@ class GuardHousekeeping @Inject constructor(
 
     private fun isAutoTimeEnabled(): Boolean =
         Settings.Global.getInt(context.contentResolver, Settings.Global.AUTO_TIME, 1) == 1
+
+    private fun isAutoTimeZoneEnabled(): Boolean =
+        Settings.Global.getInt(context.contentResolver, Settings.Global.AUTO_TIME_ZONE, 1) == 1
 
     private suspend fun checkAccessibilityService() {
         val enabled = protectionStatus.currentStatus().accessibilityServiceEnabled

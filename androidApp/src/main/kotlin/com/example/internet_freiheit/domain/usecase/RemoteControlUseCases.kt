@@ -1,6 +1,7 @@
 package com.example.internet_freiheit.domain.usecase
 
 import com.example.internet_freiheit.domain.model.QuickMode
+import com.example.internet_freiheit.domain.model.RejectionThrottle
 import com.example.internet_freiheit.domain.model.RemoteCommand
 import com.example.internet_freiheit.domain.model.RemoteConfig
 import com.example.internet_freiheit.domain.model.RemoteParseResult
@@ -48,7 +49,8 @@ class HandleRemoteMessageUseCase @Inject constructor(
     suspend operator fun invoke(payload: String): RemoteCommand? {
         val result = repository.verify(payload, clock.currentTimeMillis() / MILLIS_PER_SECOND)
         if (result is RemoteParseResult.Rejected) {
-            tamperLog.log(TamperEventType.REMOTE_COMMAND_REJECTED, result.reason.name)
+            val earlier = rejections.onRejected(clock.elapsedRealtime()) ?: return null
+            tamperLog.log(TamperEventType.REMOTE_COMMAND_REJECTED, result.reason.name + if (earlier > 0) " (+$earlier)" else "")
             return null
         }
         val command = (result as RemoteParseResult.Valid).command
@@ -79,5 +81,9 @@ class HandleRemoteMessageUseCase @Inject constructor(
     private companion object {
         const val MILLIS_PER_SECOND = 1_000L
         const val MILLIS_PER_MINUTE = 60_000L
+        const val REJECTION_LOG_WINDOW_MILLIS = 10 * 60_000L
+
+        /** Shared by all instances: the use case itself is created per injection. */
+        val rejections = RejectionThrottle(REJECTION_LOG_WINDOW_MILLIS)
     }
 }

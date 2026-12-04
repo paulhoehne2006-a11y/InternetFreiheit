@@ -29,13 +29,17 @@
     <string name="pin_setup_saving">PIN wird sicher gespeichert …</string>
     <string name="pin_setup_error_mismatch">Die PINs stimmen nicht überein. Bitte erneut festlegen.</string>
     <string name="pin_setup_error_too_simple">Diese PIN ist zu leicht zu erraten (z. B. 1111 oder 1234). Bitte wähle eine andere.</string>
+    <string name="pin_setup_error_pin_disabled">Die PIN ist nach zu vielen Fehlversuchen gesperrt. Entsperre den Eltern-Bereich mit dem Notfall-Code und lege dort eine neue PIN fest.</string>
+    <string name="pin_setup_error_change_expired">Die Freigabe ist abgelaufen (10 Minuten). Bitte gib deine aktuelle PIN noch einmal ein.</string>
+    <string name="pin_setup_error_reset_expired">Die Freigabe ist abgelaufen (10 Minuten). Bitte gib den Notfall-Code noch einmal ein.</string>
+    <string name="pin_setup_start_over">Notfall-Code erneut eingeben</string>
     <string name="pin_setup_error_save_failed">Die PIN konnte nicht gespeichert werden. Bitte erneut versuchen.</string>
     <string name="pin_change_current_title">Aktuelle PIN eingeben</string>
     <string name="pin_change_current_subtitle">Bestätige zuerst deine aktuelle Eltern-PIN.</string>
 
     <!-- Recovery code -->
     <string name="recovery_code_title">Dein Notfall-Code</string>
-    <string name="recovery_code_subtitle">Mit diesem Code setzt du die PIN zurück, falls du sie vergisst. Er wird nur jetzt angezeigt – notiere ihn und bewahre ihn außerhalb der Reichweite deines Kindes auf.</string>
+    <string name="recovery_code_subtitle">Mit diesem Code setzt du die PIN zurück, falls du sie vergisst oder sie nach 15 Fehlversuchen gesperrt ist. Er wird nur jetzt angezeigt – notiere ihn und bewahre ihn außerhalb der Reichweite deines Kindes auf. Ohne PIN und ohne diesen Code lässt sich der Schutz nur noch durch Zurücksetzen des Handys auf Werkseinstellungen entfernen. Einen neuen Code bekommst du jederzeit, indem du im Eltern-Bereich die PIN änderst.</string>
     <string name="recovery_code_label">NOTFALL-CODE</string>
     <string name="recovery_code_acknowledge">Ich habe den Notfall-Code sicher notiert.</string>
     <string name="recovery_code_continue">Weiter zum Eltern-Bereich</string>
@@ -46,8 +50,11 @@
     <string name="pin_lock_recovery_title">Notfall-Code eingeben</string>
     <string name="pin_lock_recovery_subtitle">Gib den 8-stelligen Notfall-Code aus der Ersteinrichtung ein.</string>
     <string name="pin_lock_verifying">Wird geprüft …</string>
-    <string name="pin_lock_locked_out">Zu viele Fehlversuche. Erneut möglich in %1$s.</string>
+    <string name="pin_lock_locked_out">Zu viele Fehlversuche. Erneut möglich in %1$s. Jede weitere Sperre dauert länger, nach 15 Fehlversuchen in Folge wird die PIN ganz gesperrt.</string>
     <string name="pin_lock_locked_out_short">Zu viele Fehlversuche. Erneut möglich in %1$s.</string>
+    <string name="pin_lock_pin_disabled">Die PIN ist nach 15 Fehlversuchen gesperrt. Entsperre mit dem 8-stelligen Notfall-Code aus der Ersteinrichtung.</string>
+    <string name="pin_lock_confirm_disabled">Die Eltern-PIN ist nach zu vielen Fehlversuchen gesperrt. Öffne den Eltern-Bereich mit dem Notfall-Code.</string>
+    <string name="pin_lock_release_disabled">Der Freigabe-Code ist nach zu vielen Fehlversuchen gesperrt. Er geht wieder, sobald sich deine Eltern im Eltern-Bereich angemeldet haben.</string>
     <string name="pin_lock_verification_failed">Prüfung fehlgeschlagen. Bitte erneut versuchen.</string>
     <string name="pin_lock_forgot_pin">PIN vergessen?</string>
     <string name="pin_lock_use_pin">Mit PIN entsperren</string>
@@ -178,7 +185,7 @@
     <string name="protection_change_pin_body">Legt eine neue PIN und einen neuen Notfall-Code fest.</string>
     <string name="protection_change_pin_action">PIN ändern</string>
     <string name="protection_limits_title">Grenzen des Schutzes</string>
-    <string name="protection_limits_body">Ohne Geräteeigentümer-Rechte kann Android einen Neustart im abgesicherten Modus oder einen Werksreset nicht verhindern. Solche Versuche werden soweit möglich protokolliert.</string>
+    <string name="protection_limits_body">Ohne Geräteeigentümer-Rechte kann Android einige Dinge nicht verhindern: einen Neustart im abgesicherten Modus (dort laufen keine Schutz-Apps), einen Werksreset und das Beenden der App über einen angeschlossenen Computer (ADB). Lücken im Schutz erscheinen danach im Protokoll („Schutz war unterbrochen“). Halte die Entwickleroptionen deshalb ausgeschaltet.</string>
 
     <!-- Tamper log -->
     <string name="tamper_log_empty">Bisher wurden keine Umgehungsversuche protokolliert.</string>
@@ -190,6 +197,7 @@
     <string name="tamper_log_clear_confirm">Alle Einträge des Manipulations-Protokolls werden gelöscht.</string>
     <string name="tamper_wrong_pin">Falsche PIN eingegeben</string>
     <string name="tamper_wrong_recovery_code">Falscher Notfall-Code eingegeben</string>
+    <string name="tamper_pin_disabled">PIN nach 15 Fehlversuchen gesperrt</string>
     <string name="tamper_pin_lockout">PIN-Eingabe gesperrt (zu viele Fehlversuche)</string>
     <string name="tamper_recovery_code_used">Notfall-Code verwendet</string>
     <string name="tamper_settings_access_blocked">Zugriff auf geschützte Einstellungen blockiert</string>
@@ -310,14 +318,14 @@
     <string name="release_pin_subtitle">Gib die Freigabe-PIN ein, die dir deine Eltern gesagt haben.</string>
 
     <!-- Special allowance -->
-    <string name="special_allowance_action">Sonderfreigabe</string>
-    <string name="special_allowance_choose_body">Wie lange sollen alle Sperren pausieren? Danach brauchst du die Freigabe-PIN deiner Eltern.</string>
+    <string name="special_allowance_action">Extra-Zeit</string>
+    <string name="special_allowance_choose_body">Wie viel Extra-Zeit brauchst du? Zeitlimits, Zeitfenster, Pausen, Lern- und Schlafenszeit sind dann aus. Gesperrte Apps und der Strafmodus bleiben. Danach brauchst du den Freigabe-Code von deinen Eltern – frag sie zum Beispiel am Telefon.</string>
     <string name="special_allowance_active_title">Sonderfreigabe aktiv</string>
-    <string name="special_allowance_active_until">Alle Sperren pausieren bis %1$s Uhr.</string>
+    <string name="special_allowance_active_until">Zeitlimits und Zeitfenster pausieren bis %1$s Uhr.</string>
     <string name="special_allowance_end">Beenden</string>
 
     <!-- Release PIN management -->
-    <string name="release_pin_card_body">Damit kann dein Kind alle Sperren für 15, 30 oder 60 Minuten pausieren, z. B. wenn du die PIN oder den aktuellen Authenticator-Code am Telefon durchgibst. Jede Nutzung steht im Protokoll. Ändere die PIN, sobald sie öfter benutzt wurde als gedacht.</string>
+    <string name="release_pin_card_body">Damit kann dein Kind Zeitlimits, Zeitfenster, Pausen, Lern- und Schlafenszeit für 15, 30 oder 60 Minuten pausieren, z. B. wenn du die PIN oder den aktuellen Authenticator-Code am Telefon durchgibst. Strafmodus, gesperrte Apps und Internet-Sperren bleiben bestehen. Jede Nutzung steht im Protokoll. Ändere die PIN, sobald sie öfter benutzt wurde als gedacht.</string>
     <string name="release_pin_status_set">Eingerichtet</string>
     <string name="release_pin_status_none">Nicht eingerichtet</string>
     <string name="release_pin_set">Festlegen</string>

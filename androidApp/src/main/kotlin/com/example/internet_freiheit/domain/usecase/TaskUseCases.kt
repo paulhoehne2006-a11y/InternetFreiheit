@@ -15,6 +15,7 @@ import com.example.internet_freiheit.domain.repository.EnforcementController
 import com.example.internet_freiheit.domain.repository.ParentAuthRepository
 import com.example.internet_freiheit.domain.repository.RewardRepository
 import com.example.internet_freiheit.domain.repository.TaskRepository
+import com.example.internet_freiheit.domain.repository.TransactionRunner
 import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.domain.time.evaluationTime
 import com.example.internet_freiheit.domain.time.today
@@ -162,23 +163,26 @@ class DeleteTaskUseCase @Inject constructor(
 class SetTaskDoneTodayUseCase @Inject constructor(
     private val repository: TaskRepository,
     private val rewards: RewardRepository,
+    private val transaction: TransactionRunner,
     private val clock: ClockSource,
 ) {
-    /** A confirmed bonus task books its minutes on the reward account; undoing takes them back. */
+    /**
+     * A confirmed bonus task books its minutes on the reward account; undoing takes back what is
+     * left of them. All writes happen in one transaction.
+     */
     suspend operator fun invoke(taskId: Long, done: Boolean) {
         val today = clock.today()
         val now = clock.currentTimeMillis()
         val task = repository.getTasks().firstOrNull { it.id == taskId } ?: return
-        if (done) {
-            repository.confirm(TaskCompletion(taskId, today, now))
-            repository.withdrawDoneRequest(taskId, today)
-            if (task.kind == TaskKind.BONUS) {
-                rewards.revokeEarned(taskId, today)
-                rewards.earn(taskId, today, task.bonusMinutes, now)
+        transaction.run {
+            if (done) {
+                repository.confirm(TaskCompletion(taskId, today, now))
+                repository.withdrawDoneRequest(taskId, today)
+                if (task.kind == TaskKind.BONUS) rewards.earn(taskId, today, task.bonusMinutes, now)
+            } else {
+                repository.undoConfirmation(taskId, today)
+                rewards.revokeEarned(taskId, today, now)
             }
-        } else {
-            repository.undoConfirmation(taskId, today)
-            rewards.revokeEarned(taskId, today)
         }
     }
 }
@@ -207,7 +211,7 @@ class WithdrawTaskDoneRequestUseCase @Inject constructor(
 class ObserveRewardBalanceUseCase @Inject constructor(
     private val rewards: RewardRepository,
 ) {
-    operator fun invoke(): Flow<Int> = rewards.observeBalance().map { it.coerceAtLeast(0) }
+    operator fun invoke(): Flow<Int> = rewards.observeBalance()
 }
 
 /** The child redeems earned minutes: every daily limit is raised by them for today. */

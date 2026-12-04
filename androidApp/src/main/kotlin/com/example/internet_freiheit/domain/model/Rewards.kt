@@ -16,6 +16,24 @@ object RewardPolicy {
 
     /** Days of task history kept for the streak and the weekly report. */
     const val HISTORY_DAYS = 35L
+
+    /**
+     * Minutes to book when a task worth [taskMinutes] is confirmed, given what this task already
+     * holds on the account for the day ([heldByTask]). Confirming twice never pays twice, and the
+     * balance never exceeds [MAX_BALANCE_MINUTES].
+     */
+    fun earnBooking(taskMinutes: Int, heldByTask: Int, balance: Int): Int {
+        val missing = (taskMinutes - heldByTask).coerceAtLeast(0)
+        val room = (MAX_BALANCE_MINUTES - balance).coerceAtLeast(0)
+        return minOf(missing, room)
+    }
+
+    /**
+     * Minutes to take back (as a positive number) when a confirmation is undone. Only what is still
+     * on the account can be taken back, so the balance never turns negative; minutes the child
+     * already redeemed stay redeemed and are not paid out again on a new confirmation.
+     */
+    fun revokeBooking(heldByTask: Int, balance: Int): Int = minOf(heldByTask, balance).coerceAtLeast(0)
 }
 
 /** Today's view of the task streak. */

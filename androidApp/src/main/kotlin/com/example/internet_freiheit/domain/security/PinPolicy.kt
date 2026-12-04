@@ -19,9 +19,21 @@ object PinPolicy {
     fun isAcceptableNewPin(pin: String): Boolean = isValidPin(pin) && !isTrivialPin(pin)
 }
 
-/** Exponential lockout after repeated wrong PIN or recovery code attempts. */
+/**
+ * Exponential lockout after repeated wrong PIN or recovery code attempts. After [DISABLE_LEVEL]
+ * levels in a row (15 wrong attempts) a PIN is disabled for good: the parent PIN then only opens
+ * with the 8-digit recovery code, the release PIN only after the parents logged in again.
+ */
 object LockoutPolicy {
     const val ATTEMPTS_PER_LEVEL = 3
+
+    /** Lockout level at which a 4-digit PIN stops being accepted. */
+    const val DISABLE_LEVEL = 5
+
+    /** Wrong attempts in a row that disable a PIN. */
+    const val ATTEMPTS_UNTIL_DISABLED = ATTEMPTS_PER_LEVEL * DISABLE_LEVEL
+
+    fun isDisabled(level: Int): Boolean = level >= DISABLE_LEVEL
 
     private const val SECOND = 1_000L
     private const val MINUTE = 60 * SECOND

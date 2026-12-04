@@ -24,13 +24,15 @@ class RewardRepositoryImpl @Inject constructor(
     override suspend fun balance(): Int = dao.balance()
 
     override suspend fun earn(taskId: Long, date: LocalDate, minutes: Int, atMillis: Long) = mutex.withLock {
-        val room = (RewardPolicy.MAX_BALANCE_MINUTES - dao.balance()).coerceAtLeast(0)
-        val booked = minutes.coerceAtMost(room)
-        if (booked > 0) dao.insert(RewardEntryEntity(epochDay = date.toEpochDay(), minutes = booked, taskId = taskId, createdAtMillis = atMillis))
+        val day = date.toEpochDay()
+        val booked = RewardPolicy.earnBooking(minutes, dao.heldByTask(taskId, day), dao.balance())
+        if (booked > 0) dao.insert(RewardEntryEntity(epochDay = day, minutes = booked, taskId = taskId, createdAtMillis = atMillis))
     }
 
-    override suspend fun revokeEarned(taskId: Long, date: LocalDate) = mutex.withLock {
-        dao.deleteEarned(taskId, date.toEpochDay())
+    override suspend fun revokeEarned(taskId: Long, date: LocalDate, atMillis: Long) = mutex.withLock {
+        val day = date.toEpochDay()
+        val taken = RewardPolicy.revokeBooking(dao.heldByTask(taskId, day), dao.balance())
+        if (taken > 0) dao.insert(RewardEntryEntity(epochDay = day, minutes = -taken, taskId = taskId, createdAtMillis = atMillis))
     }
 
     override suspend fun redeem(minutes: Int, date: LocalDate, atMillis: Long): Boolean = mutex.withLock {

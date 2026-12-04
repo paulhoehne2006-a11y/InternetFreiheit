@@ -38,9 +38,13 @@ data class AccessContext(
 /**
  * Decides whether an app may be used right now.
  *
- * Precedence: essential apps → special device allowance → parent's temporary allowance → whitelist
- * → manually changed clock → punishment → bedtime → learning mode → screen break → open required tasks → per-app access mode/time window
- * → daily limit (raised by confirmed bonus tasks).
+ * Precedence: essential apps → whitelist → parent's allowance for this app (granted with the parent
+ * PIN on the device) → punishment → app blocked → special device allowance → manually changed clock
+ * → bedtime → learning mode → screen break → open required tasks → time window → daily limit (raised
+ * by confirmed bonus tasks and redeemed rewards).
+ *
+ * Locks win over a special allowance: punishment and blocked apps stay locked while it runs; it
+ * only lifts the time-based rules.
  */
 object AccessPolicyEngine {
 
@@ -55,16 +59,17 @@ object AccessPolicyEngine {
 
     fun evaluate(context: AccessContext): AccessDecision {
         val rule = context.rule
-        if (context.isEssential || context.hasDeviceAllowance || context.hasTemporaryAllowance || rule.alwaysAllowed) {
-            return AccessDecision.Allowed
-        }
-        // Every rule below depends on the clock; a hand-set clock could unlock anything.
-        if (context.clockChanged) return AccessDecision.Blocked(BlockReason.ClockChanged)
+        if (context.isEssential || rule.alwaysAllowed || context.hasTemporaryAllowance) return AccessDecision.Allowed
 
         val active = QuickModeEvaluator.activeModes(context.quickModes, context.time)
         active[QuickMode.PUNISHMENT]?.let {
             return AccessDecision.Blocked(BlockReason.Punishment(it.remainingMillis))
         }
+        if (rule.accessMode == AccessMode.BLOCKED) return AccessDecision.Blocked(BlockReason.AppBlocked)
+        if (context.hasDeviceAllowance) return AccessDecision.Allowed
+        // Every rule below depends on the clock; a hand-set clock could unlock anything.
+        if (context.clockChanged) return AccessDecision.Blocked(BlockReason.ClockChanged)
+
         active[QuickMode.BEDTIME]?.let {
             return AccessDecision.Blocked(BlockReason.Bedtime(it.scheduledEndMinuteOfDay, it.remainingMillis))
         }
@@ -80,16 +85,16 @@ object AccessPolicyEngine {
             return AccessDecision.Blocked(BlockReason.TasksOpen(context.tasks.openRequiredCount))
         }
 
-        when (rule.accessMode) {
-            AccessMode.BLOCKED -> return AccessDecision.Blocked(BlockReason.AppBlocked)
-            AccessMode.TIME_WINDOW -> {
-                val window = (if (context.time.isWeekend) rule.weekendWindow else rule.weekdayWindow)
-                    ?: return AccessDecision.Blocked(BlockReason.NotAllowedToday)
-                if (!window.contains(context.time.minuteOfDay)) {
-                    return AccessDecision.Blocked(BlockReason.OutsideTimeWindow(window))
-                }
+        if (rule.accessMode == AccessMode.TIME_WINDOW) {
+            val time = context.time
+            val today = if (time.isWeekend) rule.weekendWindow else rule.weekdayWindow
+            // Past midnight, a window that started yesterday still runs (e.g. Friday 20:00 – 01:00).
+            val yesterday = if (time.isWeekendYesterday) rule.weekendWindow else rule.weekdayWindow
+            val inside = today?.containsStartedToday(time.minuteOfDay) == true ||
+                yesterday?.containsStartedYesterday(time.minuteOfDay) == true
+            if (!inside) {
+                return AccessDecision.Blocked(today?.let(BlockReason::OutsideTimeWindow) ?: BlockReason.NotAllowedToday)
             }
-            AccessMode.ALLOWED -> Unit
         }
 
         val limit = effectiveDailyLimitMinutes(rule.dailyLimitFor(context.time.isWeekend), context.tasks)

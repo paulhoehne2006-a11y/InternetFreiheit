@@ -109,11 +109,9 @@ class GetEffectiveRulesUseCase @Inject constructor(
 class ComputeInternetPolicyUseCase @Inject constructor(
     private val getEffectiveRules: GetEffectiveRulesUseCase,
     private val settings: ProtectionSettingsRepository,
-    private val session: ParentSessionRepository,
 ) {
-    /** A special allowance pauses the internet locks as well. */
+    /** Internet locks are explicit locks of the parent, so a special allowance does not lift them. */
     suspend operator fun invoke(): InternetPolicy {
-        if (session.deviceAllowanceRemainingMillis() > 0L) return InternetPolicy.Unrestricted
         return InternetPolicyEngine.compute(
             blockAllInternet = settings.settings.first().blockAllInternet,
             rules = getEffectiveRules().values,

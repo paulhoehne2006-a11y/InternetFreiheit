@@ -18,6 +18,8 @@ class GetPinLockoutUseCase @Inject constructor(
     private val repository: ParentAuthRepository,
 ) {
     suspend operator fun invoke(): Long = repository.lockoutRemainingMillis()
+
+    suspend fun isDisabled(): Boolean = repository.isPinDisabled()
 }
 
 class SetupParentPinUseCase @Inject constructor(

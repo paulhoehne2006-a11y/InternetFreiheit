@@ -106,6 +106,13 @@ fun PinLockScreen(
                 )
             }
             LockFeedback.VerificationFailed -> stringResource(R.string.pin_lock_verification_failed)
+            LockFeedback.SecretDisabled -> stringResource(
+                when (uiState.purpose) {
+                    PinPurpose.PARENT_AREA -> R.string.pin_lock_pin_disabled
+                    PinPurpose.PARENT_CONFIRM -> R.string.pin_lock_confirm_disabled
+                    PinPurpose.RELEASE -> R.string.pin_lock_release_disabled
+                },
+            )
             null -> null
         }
     }

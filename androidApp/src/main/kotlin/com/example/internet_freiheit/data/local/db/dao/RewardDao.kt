@@ -14,16 +14,17 @@ interface RewardDao {
     @Query("SELECT COALESCE(SUM(minutes), 0) FROM reward_entries")
     suspend fun balance(): Int
 
-    /** Minutes redeemed on [epochDay], as a positive number. */
-    @Query("SELECT COALESCE(-SUM(minutes), 0) FROM reward_entries WHERE epoch_day = :epochDay AND minutes < 0")
+    /** Minutes redeemed on [epochDay], as a positive number. Take-backs of a task (with task id) do not count. */
+    @Query("SELECT COALESCE(-SUM(minutes), 0) FROM reward_entries WHERE epoch_day = :epochDay AND minutes < 0 AND task_id IS NULL")
     suspend fun redeemedOn(epochDay: Long): Int
 
-    @Query("SELECT COALESCE(-SUM(minutes), 0) FROM reward_entries WHERE epoch_day = :epochDay AND minutes < 0")
+    @Query("SELECT COALESCE(-SUM(minutes), 0) FROM reward_entries WHERE epoch_day = :epochDay AND minutes < 0 AND task_id IS NULL")
     fun observeRedeemedOn(epochDay: Long): Flow<Int>
+
+    /** Net minutes [taskId] holds for [epochDay]: earned minus taken back. */
+    @Query("SELECT COALESCE(SUM(minutes), 0) FROM reward_entries WHERE task_id = :taskId AND epoch_day = :epochDay")
+    suspend fun heldByTask(taskId: Long, epochDay: Long): Int
 
     @Insert
     suspend fun insert(entry: RewardEntryEntity)
-
-    @Query("DELETE FROM reward_entries WHERE task_id = :taskId AND epoch_day = :epochDay")
-    suspend fun deleteEarned(taskId: Long, epochDay: Long)
 }

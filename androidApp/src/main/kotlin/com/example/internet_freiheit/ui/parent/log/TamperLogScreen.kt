@@ -160,10 +160,11 @@ private fun TamperEventType.labelRes(): Int = when (this) {
     TamperEventType.REMOTE_COMMAND -> R.string.tamper_remote_command
     TamperEventType.REMOTE_COMMAND_REJECTED -> R.string.tamper_remote_command_rejected
     TamperEventType.PROTECTED_DATA_RESET -> R.string.tamper_protected_data_reset
+    TamperEventType.PIN_DISABLED -> R.string.tamper_pin_disabled
 }
 
 private fun TamperEventType.icon(): ImageVector = when (this) {
-    TamperEventType.WRONG_PIN, TamperEventType.PIN_LOCKOUT -> Icons.Outlined.Lock
+    TamperEventType.WRONG_PIN, TamperEventType.PIN_LOCKOUT, TamperEventType.PIN_DISABLED -> Icons.Outlined.Lock
     TamperEventType.WRONG_RECOVERY_CODE, TamperEventType.RECOVERY_CODE_USED -> Icons.Outlined.Key
     TamperEventType.SETTINGS_ACCESS_BLOCKED -> Icons.Outlined.Settings
     TamperEventType.DEVICE_ADMIN_DISABLE_REQUESTED, TamperEventType.DEVICE_ADMIN_DISABLED -> Icons.Outlined.AdminPanelSettings
