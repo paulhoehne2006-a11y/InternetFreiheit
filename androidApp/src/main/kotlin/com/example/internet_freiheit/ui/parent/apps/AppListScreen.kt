@@ -80,6 +80,7 @@ import com.example.internet_freiheit.ui.common.UiMessageEffect
 import com.example.internet_freiheit.ui.common.labelRes
 import com.example.internet_freiheit.ui.common.usageText
 import com.example.internet_freiheit.ui.components.AppIcon
+import com.example.internet_freiheit.ui.common.reportsUserActivity
 
 private val BULK_LIMIT_PRESETS: List<Int?> = listOf(null, 30, 45, 60, 90, 120)
 
@@ -470,6 +471,7 @@ private fun BulkDailyLimitDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         icon = { Icon(Icons.Outlined.HourglassBottom, contentDescription = null) },
         title = { Text(stringResource(R.string.apps_bulk_limit_dialog_title)) },
         text = {

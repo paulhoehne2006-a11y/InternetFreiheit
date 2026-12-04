@@ -29,8 +29,6 @@ class RemoteControlRepositoryImpl @Inject constructor(
 
     override fun observeConfig(): Flow<RemoteConfig?> = dataStore.data.map { it.remoteConfig() }.distinctUntilChanged()
 
-    override suspend fun enable(): RemoteConfig = enable(RemoteControlPolicy.SERVER)
-
     override suspend fun enable(serverUrl: String): RemoteConfig = mutex.withLock {
         val normalizedServer = requireNotNull(RemoteControlPolicy.normalizeServerUrl(serverUrl)) {
             "Invalid remote server URL"

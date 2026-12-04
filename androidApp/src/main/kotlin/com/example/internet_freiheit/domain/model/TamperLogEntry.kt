@@ -31,6 +31,9 @@ enum class TamperEventType {
 
     /** One or more boots happened without the guard running (e.g. safe mode). */
     UNGUARDED_BOOT_DETECTED,
+
+    /** The guard's own bookkeeping (clock references, boot counter) was edited outside the app and reset. */
+    GUARD_STATE_RESET,
 }
 
 data class TamperLogEntry(

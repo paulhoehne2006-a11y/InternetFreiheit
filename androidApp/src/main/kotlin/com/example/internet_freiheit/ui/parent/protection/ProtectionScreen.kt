@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.AppCategory
+import com.example.internet_freiheit.domain.model.ProtectionSettings
 import com.example.internet_freiheit.ui.common.LocalSnackbarHostState
 import com.example.internet_freiheit.ui.common.UiMessageEffect
 import com.example.internet_freiheit.ui.common.labelRes
@@ -71,6 +72,7 @@ import com.example.internet_freiheit.ui.permissions.icon
 import com.example.internet_freiheit.ui.permissions.openSystemScreen
 import com.example.internet_freiheit.ui.permissions.rememberProtectionItemLauncher
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
+import com.example.internet_freiheit.ui.common.reportsUserActivity
 
 private val CHILD_BUDGET_CATEGORIES = listOf(
     AppCategory.GAME,
@@ -81,8 +83,6 @@ private val CHILD_BUDGET_CATEGORIES = listOf(
 )
 
 private val CATEGORY_BUDGET_PRESETS: List<Int?> = listOf(null, 30, 45, 60, 90, 120)
-private val BREAK_USE_PRESETS: List<Int> = listOf(30, 45, 60)
-private val BREAK_DURATION_PRESETS: List<Int> = listOf(5, 10, 15)
 
 @Composable
 fun ProtectionTab(
@@ -260,7 +260,7 @@ private fun ScreenBreakCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             BreakOptionRow(
                 label = stringResource(R.string.protection_break_use_label),
-                options = BREAK_USE_PRESETS,
+                options = ProtectionSettings.BREAK_USE_OPTIONS_MINUTES,
                 selectedMinutes = useMinutes,
                 onSelect = { selected ->
                     if (selected != useMinutes) onPolicyChange(selected, durationMinutes)
@@ -268,7 +268,7 @@ private fun ScreenBreakCard(
             )
             BreakOptionRow(
                 label = stringResource(R.string.protection_break_duration_label),
-                options = BREAK_DURATION_PRESETS,
+                options = ProtectionSettings.BREAK_DURATION_OPTIONS_MINUTES,
                 selectedMinutes = durationMinutes,
                 onSelect = { selected ->
                     if (selected != durationMinutes) onPolicyChange(useMinutes, selected)
@@ -382,6 +382,7 @@ private fun CategoryBudgetDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         icon = { Icon(Icons.Outlined.HourglassBottom, contentDescription = null) },
         title = {
             Text(stringResource(R.string.protection_category_budget_dialog_title, stringResource(category.labelRes())))

@@ -73,6 +73,7 @@ import com.example.internet_freiheit.domain.model.TaskSchedule
 import com.example.internet_freiheit.domain.model.TaskTimeOfDay
 import com.example.internet_freiheit.domain.model.TimeWindow
 import com.example.internet_freiheit.domain.usecase.TaskListItem
+import com.example.internet_freiheit.ui.common.reportsUserActivity
 import com.example.internet_freiheit.ui.common.taskKindText
 import com.example.internet_freiheit.ui.common.label
 import com.example.internet_freiheit.ui.common.taskScheduleText
@@ -298,6 +299,7 @@ private fun TaskDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         title = {
             Text(stringResource(if (initial.id == ChoreTask.NEW_ID) R.string.task_dialog_title_new else R.string.task_dialog_title_edit))
         },
@@ -412,6 +414,7 @@ private fun TaskDialog(
         )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
+            modifier = Modifier.reportsUserActivity(),
             confirmButton = {
                 TextButton(
                     onClick = {

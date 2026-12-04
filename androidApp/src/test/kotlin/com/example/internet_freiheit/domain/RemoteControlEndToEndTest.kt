@@ -420,7 +420,8 @@ class RemoteControlEndToEndTest {
         private var lastTimestamp = 0L
         private var lastId: String? = null
         override fun observeConfig(): Flow<RemoteConfig?> = MutableStateFlow(RemoteConfig("if-test", secret))
-        override suspend fun enable(): RemoteConfig = RemoteConfig("if-test", secret)
+        override suspend fun enable(serverUrl: String): RemoteConfig = RemoteConfig("if-test", secret, serverUrl)
+        override suspend fun updateServerUrl(serverUrl: String): RemoteConfig? = RemoteConfig("if-test", secret, serverUrl)
         override suspend fun disable() = Unit
         override suspend fun verify(payload: String, nowEpochSeconds: Long): RemoteParseResult {
             val result = RemoteCommandCodec.parse(payload, secret, nowEpochSeconds, lastTimestamp)

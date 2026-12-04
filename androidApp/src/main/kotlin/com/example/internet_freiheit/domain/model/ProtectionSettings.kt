@@ -32,5 +32,11 @@ data class ProtectionSettings(
         const val MAX_BREAK_USE_MINUTES = 180
         const val MIN_BREAK_DURATION_MINUTES = 5
         const val MAX_BREAK_DURATION_MINUTES = 60
+
+        /** Screen time before a break the parents can choose, across the whole allowed range. */
+        val BREAK_USE_OPTIONS_MINUTES: List<Int> = listOf(15, 30, 45, 60, 90, 120, 180)
+
+        /** Break lengths the parents can choose, across the whole allowed range. */
+        val BREAK_DURATION_OPTIONS_MINUTES: List<Int> = listOf(5, 10, 15, 20, 30, 45, 60)
     }
 }

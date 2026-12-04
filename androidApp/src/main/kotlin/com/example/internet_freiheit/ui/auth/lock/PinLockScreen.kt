@@ -22,6 +22,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.ui.components.PinEntryLayout
+import com.example.internet_freiheit.ui.components.isNewErrorEvent
 import com.example.internet_freiheit.ui.theme.InternetFreiheitTheme
 import java.util.Locale
 
@@ -67,10 +68,10 @@ fun PinUnlockRoute(
         }
     }
     LaunchedEffect(uiState.errorEventId) {
-        if (uiState.errorEventId > lastHandledErrorId) {
-            lastHandledErrorId = uiState.errorEventId
+        if (isNewErrorEvent(lastHandledErrorId, uiState.errorEventId)) {
             haptic.performHapticFeedback(HapticFeedbackType.Reject)
         }
+        lastHandledErrorId = uiState.errorEventId
     }
 
     PinLockScreen(
@@ -95,10 +96,10 @@ fun PinLockScreen(
     var lastHandledErrorId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
     var shakeEventId by remember { mutableLongStateOf(0L) }
     LaunchedEffect(uiState.errorEventId) {
-        if (uiState.errorEventId > lastHandledErrorId) {
-            lastHandledErrorId = uiState.errorEventId
+        if (isNewErrorEvent(lastHandledErrorId, uiState.errorEventId)) {
             shakeEventId = uiState.errorEventId
         }
+        lastHandledErrorId = uiState.errorEventId
     }
 
     val isRecovery = uiState.mode == LockInputMode.RECOVERY_CODE

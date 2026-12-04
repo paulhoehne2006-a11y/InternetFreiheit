@@ -163,6 +163,10 @@ class GuardHousekeeping @Inject constructor(
             tamperLog.log(TamperEventType.PROTECTED_DATA_RESET)
             stateStore.protectedDataResetLogPending = false
         }
+        if (stateStore.guardStateResetLogPending) {
+            tamperLog.log(TamperEventType.GUARD_STATE_RESET)
+            stateStore.guardStateResetLogPending = false
+        }
         if (!InternetBlockerVpnService.isTunnelUp && !InternetBlockerVpnService.isUnrestrictedIdle) {
             InternetBlockerVpnService.reconcile(context)
         }

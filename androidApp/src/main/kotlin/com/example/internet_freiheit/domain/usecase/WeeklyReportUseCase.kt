@@ -1,6 +1,7 @@
 package com.example.internet_freiheit.domain.usecase
 
 import com.example.internet_freiheit.domain.model.ChoreTask
+import com.example.internet_freiheit.domain.model.InstalledApp
 import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
 import com.example.internet_freiheit.domain.repository.TamperLogRepository
@@ -46,7 +47,7 @@ class GetWeeklyReportUseCase @Inject constructor(
         val start = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
         val launchable = installedApps.getLaunchableApps().associateBy { it.packageName }
         val totals = usage.usageBetweenMillis(start, clock.currentTimeMillis())
-            .filterKeys { launchable[it]?.isEssential != true }
+            .filterKeys { pkg -> countsAsScreenTime(pkg, launchable) }
         val entries = tamperLog.entriesSince(start)
         val dueTasks = countDueTasks(tasks.getTasks(), firstDay, today, zone)
         return WeeklyReport(
@@ -61,6 +62,16 @@ class GetWeeklyReportUseCase @Inject constructor(
             specialAllowances = entries.count { it.type == TamperEventType.SPECIAL_ALLOWANCE_GRANTED },
             dueTasks = dueTasks,
         )
+    }
+
+    /**
+     * Same apps as the dashboard (launchable, not essential), plus apps uninstalled during the week so
+     * their time is not lost. Installed packages without a launcher entry (home screen, system UI,
+     * this app) are no screen time the child chose and stay out.
+     */
+    private suspend fun countsAsScreenTime(packageName: String, launchable: Map<String, InstalledApp>): Boolean {
+        val app = launchable[packageName] ?: return installedApps.getApp(packageName) == null
+        return !app.isEssential
     }
 
     private fun countDueTasks(

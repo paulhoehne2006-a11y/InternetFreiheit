@@ -95,3 +95,10 @@ private fun PinDot(isFilled: Boolean, isError: Boolean, isCompact: Boolean) {
             .border(width = 1.5.dp, color = colors.outline.copy(alpha = if (isFilled) 0f else 1f), shape = CircleShape),
     )
 }
+
+/**
+ * Whether [current] is a wrong entry not yet answered with a shake and a vibration. [lastHandled]
+ * survives a rotation, so an old error is not repeated; it may also be higher than [current] when a
+ * fresh controller counts from zero again (e.g. after the app process was restored).
+ */
+fun isNewErrorEvent(lastHandled: Long, current: Long): Boolean = current > 0 && current != lastHandled

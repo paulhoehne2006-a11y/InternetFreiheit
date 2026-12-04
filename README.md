@@ -10,11 +10,11 @@ Das Kind sieht jederzeit, was gerade gilt und wie es selbst mehr Zeit bekommt (A
 - **Ferienmodus:** nutzt an Wochentagen automatisch die Wochenend-Regeln (Wochenend-Zeitfenster und -Tageslimits).
 - **Schnell-Modi:** Lern-Modus, Schlafenszeit (mit Zeitplan, „Heute beenden“), Sofort-Sperre. Laufende Modi lassen sich um +15/+30 Min verlängern.
 - **Aufgaben und Belohnungen:** Pflicht-Aufgaben sperren Spiele, Videos, Social Media und Browser, bis die Eltern sie bestätigen. Bonus-Aufgaben füllen ein Guthaben, das das Kind selbst einlösen kann, auch direkt auf dem Sperrbildschirm.
-- **Bildschirmpausen:** Konfigurierbare Nutzungs- und Pausendauern (Standard: 45 Minuten am Stück, danach 10 Minuten Pause; einstellbar 15–180 Min. Nutzung und 5–60 Min. Pause). Gilt auch über einen Neustart hinweg.
+- **Bildschirmpausen:** Konfigurierbare Nutzungs- und Pausendauern (Standard: 45 Minuten am Stück, danach 10 Minuten Pause). Wählbar sind 15, 30, 45, 60, 90, 120 oder 180 Min. Nutzung und 5, 10, 15, 20, 30, 45 oder 60 Min. Pause. Gilt auch über einen Neustart hinweg, auch mit eigenen Dauern.
 - **Internet-Sperre:** Ein lokaler VPN schneidet einzelne Apps oder alle vom Netz ab. Es wird kein Datenverkehr nach außen umgeleitet.
 - **Sonderfreigabe:** Das Kind bekommt mit Freigabe-PIN oder Authenticator-Code 15/30/60 Minuten Extra-Zeit.
 - **Fernsteuerung vom iPhone:** Freigeben, Sperren und Lernzeit per Kurzbefehl über `ntfy.sh` oder einen optionalen eigenen `https://`-`ntfy`-Server, signiert mit einem geheimen Schlüssel.
-- **Protokoll und Wochenbericht:** Manipulationsversuche, Neustarts, Zeitänderungen, Freigaben.
+- **Protokoll und Wochenbericht:** Manipulationsversuche, Neustarts, Zeitänderungen, Freigaben. Der Wochenbericht zählt dieselben Apps wie die Tagesübersicht (startbare, nicht lebenswichtige Apps) und behält die Zeit von Apps, die im Lauf der Woche deinstalliert wurden; Startbildschirm, System-UI und InternetFreiheit selbst zählen nicht.
 
 ### Vorrang der Regeln
 
@@ -31,6 +31,10 @@ Die vollständige Reihenfolge steht in `AccessPolicyEngine`.
   - Eine automatische Zeitzonenänderung, etwa im Urlaub, wird nur protokolliert.
 - Wird der VPN getrennt, startet er innerhalb einer Minute neu.
 - Ohne Bedienungshilfe übernimmt ein Notbetrieb über Nutzungsdaten und Overlay.
+- Elternbereich:
+  - Er schließt sich beim Verlassen der App, nach 3 Minuten ohne Eingabe (Tippen auch in Dialogen, Tastatur und TalkBack zählen als Eingabe) und im geteilten Bildschirm, sobald eine andere App den Fokus bekommt.
+  - Solange er offen ist, ignoriert er Tipps durch das Fenster einer anderen App hindurch (Schutz vor untergeschobenen Tipps) und sagt dann, warum.
+- Uhrzeit-Referenzen und Neustart-Zähler des Wächters sind mit einem Keystore-Schlüssel signiert. Werden sie außerhalb der App verändert, setzt der Wächter sie zurück und protokolliert das; ein vorübergehend nicht erreichbarer Keystore löst keinen Fehlalarm aus.
 - Eltern-PIN:
   - Die Wartezeit nach Fehlversuchen steigt (30 s, 2, 10, 30 min) und bleibt auch über einen Neustart bestehen.
   - Nach 15 Fehlversuchen in Folge ist die PIN gesperrt. Dann hilft nur noch der 8-stellige Notfall-Code.
@@ -72,8 +76,8 @@ Ein Modul `androidApp` mit Kotlin, Jetpack Compose, Hilt, Room und DataStore.
 ./gradlew :androidApp:assembleRelease
 ```
 
-- Die **Unit-Tests** prüfen Regel-Logik (inkl. Ferienmodus und Kategorie-Tagesbudgets), Zeitfenster, Pausen, Belohnungen, Uhrzeit-Schutz, Settings-Guard-Erkennung, PIN-Sperre/TOTP-Replay-Schutz, Einrichtungsablauf und Fernsteuerungs-Codec.
-- Die **Gerätetests** (Emulator oder Handy) prüfen alle Datenbank-Migrationen (Schema 1 → 5), das Belohnungskonto mit echter Datenbank sowie Compose-UI-Guards.
+- Die **Unit-Tests** prüfen Regel-Logik (inkl. Ferienmodus und Kategorie-Tagesbudgets), Zeitfenster, Pausen (auch nach einem Neustart mit eigenen Dauern), Belohnungen, Uhrzeit-Schutz, signierten Wächter-Zustand, automatische Sperre des Elternbereichs, Settings-Guard-Erkennung, PIN-Sperre/TOTP-Replay-Schutz, Einrichtungsablauf, Wochenbericht und Fernsteuerungs-Codec.
+- Die **Gerätetests** (Emulator oder Handy) prüfen alle Datenbank-Migrationen (Schema 1 → 5), das Belohnungskonto mit echter Datenbank, Compose-UI-Guards sowie, dass Eingaben in Dialogen die Inaktivitätssperre zurücksetzen.
 - **CI-Workflow & APK-Download:** `.github/workflows/ci.yml` führt bei jedem Push auf `main` und bei Pull Requests automatisch Unit-Tests, `lintDebug`, Debug- und Release-Build sowie die Kompilierung der Android-Tests mit JDK 21 aus und lädt die gebaute Debug- und Release-APK als GitHub-Actions-Artefakte (`internet-freiheit-debug-apk`, `internet-freiheit-release-apk`) hoch. Direkt aufs Handy installierbar ist nur die Debug-APK; die Release-APK ist in der CI unsigniert (siehe Release-Signing).
 
 ### Release-Signing

@@ -2,25 +2,43 @@ package com.example.internet_freiheit.data.system
 
 import android.content.Context
 import android.util.Log
-import androidx.core.content.edit
 import com.example.internet_freiheit.data.security.KeystoreCipher
+import com.example.internet_freiheit.data.security.KeystoreStateSigner
+import com.example.internet_freiheit.data.security.SignedKey
+import com.example.internet_freiheit.data.security.SignedStateStore
+import com.example.internet_freiheit.data.security.StateValueKind
 import com.example.internet_freiheit.domain.repository.ClockIntegrityRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Whether the clock was set by hand, signed with a Keystore key. Fails closed: a value edited
+ * outside the app, or one the Keystore cannot check right now, counts as "changed" until a parent
+ * confirms the time. Only the edited value is stored that way; an unavailable Keystore just locks
+ * for now (see [SignedStateStore]).
+ */
 @Singleton
 class ClockIntegrityRepositoryImpl @Inject constructor(
     @ApplicationContext context: Context,
-    private val cipher: KeystoreCipher,
+    cipher: KeystoreCipher,
 ) : ClockIntegrityRepository {
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val state = MutableStateFlow(loadVerifiedState())
+    private val store = SignedStateStore(
+        storage = SharedPreferencesStateStorage(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)),
+        signer = KeystoreStateSigner(cipher, HMAC_KEY_ALIAS),
+        keys = listOf(SignedKey(KEY_CLOCK_CHANGED, StateValueKind.BOOLEAN)),
+        signatureKey = KEY_SIGNATURE,
+        // Same bytes as before the shared store existed, so stored signatures stay valid.
+        payload = { state -> "$PAYLOAD_DOMAIN:${state[KEY_CLOCK_CHANGED] as? Boolean ?: false}".toByteArray(Charsets.UTF_8) },
+        onTampered = { mapOf(KEY_CLOCK_CHANGED to true) },
+        log = { message, error -> Log.w(TAG, message, error) },
+    )
+
+    private val state = MutableStateFlow(load())
 
     override val clockChanged: StateFlow<Boolean> = state.asStateFlow()
 
@@ -28,86 +46,17 @@ class ClockIntegrityRepositoryImpl @Inject constructor(
 
     override fun clear() = set(false)
 
+    private fun load(): Boolean {
+        val stored = store.snapshot()[KEY_CLOCK_CHANGED] as? Boolean ?: false
+        return stored || !store.isVerified
+    }
+
     @Synchronized
     private fun set(changed: Boolean) {
         if (state.value == changed) return
-        persistSigned(changed)
+        store.edit(commit = true) { put(KEY_CLOCK_CHANGED, changed) }
         state.value = changed
     }
-
-    private fun loadVerifiedState(): Boolean {
-        val hasStoredValue = prefs.contains(KEY_CLOCK_CHANGED)
-        val storedSig = try {
-            prefs.getString(KEY_SIGNATURE, null)
-        } catch (_: ClassCastException) {
-            persistSigned(true)
-            return true
-        }
-        val storedValue = try {
-            prefs.getBoolean(KEY_CLOCK_CHANGED, false)
-        } catch (_: ClassCastException) {
-            persistSigned(true)
-            return true
-        }
-
-        val hasKey = try {
-            cipher.hasHmacKey(HMAC_KEY_ALIAS)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to query keystore for clock integrity key", e)
-            if (storedSig != null) {
-                persistSigned(true)
-                return true
-            }
-            return storedValue
-        }
-
-        val previouslySigned = hasKey || storedSig != null
-        if (!previouslySigned) {
-            // Fresh install or upgrade from unsigned preferences: preserve existing value and sign it.
-            persistSigned(storedValue)
-            return storedValue
-        }
-
-        val verified = hasStoredValue && storedSig != null && verifySignature(storedValue, storedSig)
-        if (!verified) {
-            Log.w(TAG, "Clock integrity state missing or tampered; failing closed")
-            persistSigned(true)
-            return true
-        }
-        return storedValue
-    }
-
-    private fun persistSigned(changed: Boolean) {
-        val signature = try {
-            Base64.getEncoder().encodeToString(cipher.signHmac(HMAC_KEY_ALIAS, payloadFor(changed)))
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to sign clock integrity state", e)
-            null
-        }
-        prefs.edit(commit = true) {
-            putBoolean(KEY_CLOCK_CHANGED, changed)
-            if (signature != null) {
-                putString(KEY_SIGNATURE, signature)
-            }
-        }
-    }
-
-    private fun verifySignature(changed: Boolean, encodedSig: String): Boolean {
-        val sigBytes = try {
-            Base64.getDecoder().decode(encodedSig)
-        } catch (_: IllegalArgumentException) {
-            return false
-        }
-        return try {
-            cipher.verifyHmac(HMAC_KEY_ALIAS, payloadFor(changed), sigBytes)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to verify clock integrity signature", e)
-            false
-        }
-    }
-
-    private fun payloadFor(changed: Boolean): ByteArray =
-        "$PAYLOAD_DOMAIN:$changed".toByteArray(Charsets.UTF_8)
 
     private companion object {
         const val TAG = "ClockIntegrity"

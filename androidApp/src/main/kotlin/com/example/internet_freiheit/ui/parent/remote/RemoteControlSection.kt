@@ -67,6 +67,7 @@ import com.example.internet_freiheit.ui.components.ConfirmDialog
 import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.components.StatusBadge
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
+import com.example.internet_freiheit.ui.common.reportsUserActivity
 
 /** Optional remote control from the parent's iPhone: pair, show the pairing data, switch off. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -211,6 +212,7 @@ private fun RemoteControlDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         icon = { Icon(Icons.Outlined.PhoneIphone, contentDescription = null) },
         title = { Text(stringResource(R.string.remote_dialog_title)) },
         text = {

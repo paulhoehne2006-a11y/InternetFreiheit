@@ -75,6 +75,7 @@ import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.security.PinPolicy
 import com.example.internet_freiheit.ui.common.durationText
 import com.example.internet_freiheit.ui.components.PinEntryLayout
+import com.example.internet_freiheit.ui.components.isNewErrorEvent
 import com.example.internet_freiheit.ui.navigation.PinSetupMode
 import com.example.internet_freiheit.ui.theme.InternetFreiheitTheme
 import com.example.internet_freiheit.ui.theme.RecoveryCodeTextStyle
@@ -99,10 +100,10 @@ fun PinSetupRoute(
     LaunchedEffect(uiState.isCompleted) { if (uiState.isCompleted) onCompleted() }
     LaunchedEffect(uiState.isAborted) { if (uiState.isAborted) onAborted() }
     LaunchedEffect(uiState.errorEventId) {
-        if (uiState.errorEventId > lastHandledErrorId) {
-            lastHandledErrorId = uiState.errorEventId
+        if (isNewErrorEvent(lastHandledErrorId, uiState.errorEventId)) {
             haptic.performHapticFeedback(HapticFeedbackType.Reject)
         }
+        lastHandledErrorId = uiState.errorEventId
     }
 
     PinSetupScreen(
@@ -132,10 +133,10 @@ fun PinSetupScreen(
     var lastHandledErrorId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
     var shakeEventId by remember { mutableLongStateOf(0L) }
     LaunchedEffect(uiState.errorEventId) {
-        if (uiState.errorEventId > lastHandledErrorId) {
-            lastHandledErrorId = uiState.errorEventId
+        if (isNewErrorEvent(lastHandledErrorId, uiState.errorEventId)) {
             shakeEventId = uiState.errorEventId
         }
+        lastHandledErrorId = uiState.errorEventId
     }
 
     // Prevent system back from skipping the one-time recovery code or popping into a stale setup step.

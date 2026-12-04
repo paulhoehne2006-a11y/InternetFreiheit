@@ -79,6 +79,7 @@ import com.example.internet_freiheit.ui.components.AppIcon
 import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.theme.InternetFreiheitTheme
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
+import com.example.internet_freiheit.ui.common.reportsUserActivity
 
 @Composable
 fun ChildHomeRoute(
@@ -113,7 +114,7 @@ fun ChildHomeRoute(
             onDismissRequest = viewModel::closePin,
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Surface(Modifier.fillMaxSize().reportsUserActivity(), color = MaterialTheme.colorScheme.background) {
                 PinUnlockRoute(
                     controller = request.controller,
                     onUnlocked = viewModel::onPinAccepted,
@@ -448,6 +449,7 @@ private fun RewardsCard(streak: TaskStreak, balanceMinutes: Int, isRedeeming: Bo
 private fun AllowanceDurationDialog(onChoose: (Long) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         icon = { Icon(Icons.Outlined.LockOpen, contentDescription = null) },
         title = { Text(stringResource(R.string.special_allowance_action)) },
         text = {

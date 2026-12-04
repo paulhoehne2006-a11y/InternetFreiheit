@@ -1,22 +1,29 @@
 package com.example.internet_freiheit.service
 
+import android.util.Log
 import com.example.internet_freiheit.data.system.GuardStateStore
 import com.example.internet_freiheit.domain.model.BreakPolicy
+import com.example.internet_freiheit.domain.model.BreakSession
 import com.example.internet_freiheit.domain.model.BreakSnapshot
 import com.example.internet_freiheit.domain.model.BreakState
+import com.example.internet_freiheit.domain.model.BreakTimes
+import com.example.internet_freiheit.domain.model.ProtectionSettings
 import com.example.internet_freiheit.domain.repository.BreakRepository
 import com.example.internet_freiheit.domain.repository.ProtectionSettingsRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * Measures continuous screen time from screen on/off events. The session is stored, so restarting
- * the app or the device does not reset the break timer.
+ * the app or the device does not reset the break timer. Screen changes are decided with the break
+ * times the parents configured, never with the defaults while those are still loading (see
+ * [BreakSession]).
  */
 @Singleton
 class BreakTracker @Inject constructor(
@@ -28,91 +35,69 @@ class BreakTracker @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private class Policy(
-        val enabled: Boolean,
-        val useMillis: Long,
-        val breakMillis: Long,
-    )
+    /** Confined to the main thread; [published] mirrors what readers on other threads need. */
+    private val session: BreakSession
+
+    private class Published(val enabled: Boolean, val times: BreakTimes?, val sessionStartElapsed: Long?)
 
     @Volatile
-    private var policy = Policy(
-        enabled = false,
-        useMillis = BreakPolicy.USE_MILLIS,
-        breakMillis = BreakPolicy.BREAK_MILLIS,
-    )
-
-    @Volatile
-    private var sessionStart: Long? = null
-
-    @Volatile
-    private var screenOffAt: Long? = null
+    private var published = Published(enabled = false, times = null, sessionStartElapsed = null)
 
     init {
-        stateStore.readBreakSnapshot()?.let { snapshot ->
-            val current = policy
-            val restored = BreakPolicy.restore(
-                snapshot = snapshot,
-                bootCount = clock.bootCount(),
-                nowElapsed = clock.elapsedRealtime(),
-                nowWall = clock.currentTimeMillis(),
-                useMillis = current.useMillis,
-                breakMillis = current.breakMillis,
-            )
-            sessionStart = restored.sessionStartElapsed
-            screenOffAt = restored.screenOffElapsed
+        val restored = stateStore.readBreakSnapshot()?.let { snapshot ->
+            BreakPolicy.restore(snapshot, clock.bootCount(), clock.elapsedRealtime(), clock.currentTimeMillis())
         }
+        session = BreakSession(restored?.sessionStartElapsed, restored?.screenOffElapsed)
+        publish(enabled = false)
         scope.launch {
             screenState.interactive.collect { interactive ->
-                val now = clock.elapsedRealtime()
-                val current = policy
-                if (interactive) {
-                    if (
-                        BreakPolicy.shouldResetSession(
-                            sessionStartElapsed = sessionStart,
-                            screenOffElapsed = screenOffAt,
-                            nowElapsed = now,
-                            useMillis = current.useMillis,
-                            breakMillis = current.breakMillis,
-                        )
-                    ) {
-                        sessionStart = now
-                    }
-                    screenOffAt = null
-                } else {
-                    screenOffAt = now
+                if (session.onScreen(interactive, clock.elapsedRealtime())) {
+                    publish(published.enabled)
+                    persist()
                 }
-                persist(now)
             }
         }
         scope.launch {
-            settings.settings.collect { currentSettings ->
-                policy = Policy(
-                    enabled = currentSettings.breakReminderEnabled,
-                    useMillis = currentSettings.breakUseMinutes * MILLIS_PER_MINUTE,
-                    breakMillis = currentSettings.breakDurationMinutes * MILLIS_PER_MINUTE,
-                )
-            }
+            settings.settings
+                .catch { e ->
+                    // Unreadable settings: keep tracking with the default times rather than not at all.
+                    Log.w(TAG, "Reading the break settings failed", e)
+                    emit(ProtectionSettings())
+                }
+                .collect { current ->
+                    val changed = session.onTimes(
+                        BreakTimes(
+                            useMillis = current.breakUseMinutes * MILLIS_PER_MINUTE,
+                            breakMillis = current.breakDurationMinutes * MILLIS_PER_MINUTE,
+                        ),
+                    )
+                    publish(current.breakReminderEnabled)
+                    if (changed) persist()
+                }
         }
     }
 
     override fun stateIn(aheadMillis: Long): BreakState {
-        val current = policy
-        return if (current.enabled) {
-            BreakPolicy.state(
-                sessionStartElapsed = sessionStart,
-                nowElapsed = clock.elapsedRealtime() + aheadMillis,
-                useMillis = current.useMillis,
-                breakMillis = current.breakMillis,
-            )
-        } else {
-            BreakState.NONE
-        }
+        val current = published
+        val times = current.times
+        if (!current.enabled || times == null) return BreakState.NONE
+        return BreakPolicy.state(
+            sessionStartElapsed = current.sessionStartElapsed,
+            nowElapsed = clock.elapsedRealtime() + aheadMillis,
+            useMillis = times.useMillis,
+            breakMillis = times.breakMillis,
+        )
     }
 
-    private fun persist(nowElapsed: Long) {
+    private fun publish(enabled: Boolean) {
+        published = Published(enabled, session.times, session.sessionStartElapsed)
+    }
+
+    private fun persist() {
+        val nowElapsed = clock.elapsedRealtime()
         val toWall = clock.currentTimeMillis() - nowElapsed
-        val start = sessionStart
-        val off = screenOffAt
+        val start = session.sessionStartElapsed
+        val off = session.screenOffElapsed
         stateStore.writeBreakSnapshot(
             BreakSnapshot(
                 bootCount = clock.bootCount(),
@@ -125,6 +110,7 @@ class BreakTracker @Inject constructor(
     }
 
     private companion object {
+        const val TAG = "BreakTracker"
         const val MILLIS_PER_MINUTE = 60_000L
     }
 }
