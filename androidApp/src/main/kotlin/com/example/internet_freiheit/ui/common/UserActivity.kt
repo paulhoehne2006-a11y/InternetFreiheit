@@ -14,8 +14,8 @@ import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.requireView
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.DialogWindowProvider
 
@@ -74,7 +74,7 @@ private class ReportsUserActivityNode :
 
     override fun onAttach() {
         // In a dialog, also catch TalkBack navigation and activation of that window.
-        val root = (currentValueOf(LocalView).parent as? DialogWindowProvider)?.window?.decorView ?: return
+        val root = (requireView().parent as? DialogWindowProvider)?.window?.decorView ?: return
         if (root.accessibilityDelegate != null) return
         root.accessibilityDelegate = UserActivityAccessibilityDelegate { report() }
         dialogRoot = root
