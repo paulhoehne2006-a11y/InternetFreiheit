@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BeachAccess
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.GppGood
 import androidx.compose.material.icons.outlined.GppMaybe
@@ -24,11 +25,14 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -70,6 +74,7 @@ fun DashboardTab(
         onEndModeToday = viewModel::endModeToday,
         onScheduleChange = viewModel::setSchedule,
         onBlockAllInternetChange = viewModel::setBlockAllInternet,
+        onHolidayModeChange = viewModel::setHolidayMode,
     )
 }
 
@@ -87,6 +92,7 @@ fun DashboardScreen(
     onBlockAllInternetChange: (Boolean) -> Unit,
     onExtendMode: (QuickMode, Long) -> Unit = { _, _ -> },
     onEndModeToday: (QuickMode) -> Unit = {},
+    onHolidayModeChange: (Boolean) -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -109,6 +115,7 @@ fun DashboardScreen(
             // Most frequent actions first: confirming tasks, then quick modes; reports below.
             item { SectionTitle(stringResource(R.string.dashboard_today)) }
             item { TasksSummaryCard(uiState.today, onOpenTasks) }
+            item { HolidayModeCard(uiState.holidayMode, onHolidayModeChange) }
             item { SectionTitle(stringResource(R.string.dashboard_quick_modes)) }
             items(uiState.quickModes, key = { it.mode }) { mode ->
                 QuickModeCard(mode, onStartMode, onStopMode, onScheduleChange, onExtendMode, onEndModeToday)
@@ -233,5 +240,34 @@ private fun WarningCard(warning: DashboardWarning, onOpenProtection: () -> Unit)
         iconContentColor = if (severe) colors.onBlockedContainer else colors.onLimitedContainer,
         modifier = Modifier.clickable(role = Role.Button, onClick = onOpenProtection),
         trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) },
+    )
+}
+
+@Composable
+private fun HolidayModeCard(holidayMode: Boolean, onHolidayModeChange: (Boolean) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    SectionCard(
+        icon = Icons.Outlined.BeachAccess,
+        title = stringResource(R.string.dashboard_holiday_mode_title),
+        subtitle = stringResource(R.string.dashboard_holiday_mode_body),
+        iconContainerColor = if (holidayMode) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        },
+        iconContentColor = if (holidayMode) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        },
+        trailing = {
+            Switch(
+                checked = holidayMode,
+                onCheckedChange = { enabled ->
+                    haptic.performHapticFeedback(if (enabled) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                    onHolidayModeChange(enabled)
+                },
+            )
+        },
     )
 }

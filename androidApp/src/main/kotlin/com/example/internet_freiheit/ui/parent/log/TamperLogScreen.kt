@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.outlined.VpnLock
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,10 +58,25 @@ import com.example.internet_freiheit.domain.model.TamperEventType
 import com.example.internet_freiheit.ui.components.ConfirmDialog
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
 
+private enum class TamperSeverity { INCIDENT, INFO }
+
+private enum class TamperLogFilter(@param:StringRes val labelRes: Int) {
+    ALL(R.string.tamper_log_filter_all),
+    INCIDENTS(R.string.tamper_log_filter_incidents),
+}
+
 @Composable
 fun TamperLogTab(viewModel: TamperLogViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showClearDialog by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf(TamperLogFilter.ALL) }
+
+    val visibleEntries = remember(uiState.entries, filter) {
+        when (filter) {
+            TamperLogFilter.ALL -> uiState.entries
+            TamperLogFilter.INCIDENTS -> uiState.entries.filter { it.type.severity() == TamperSeverity.INCIDENT }
+        }
+    }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         when {
@@ -76,9 +95,32 @@ fun TamperLogTab(viewModel: TamperLogViewModel = hiltViewModel()) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TamperLogFilter.entries.forEach { option ->
+                            val selected = filter == option
+                            FilterChip(
+                                selected = selected,
+                                onClick = { filter = option },
+                                label = { Text(stringResource(option.labelRes)) },
+                                leadingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(FilterChipDefaults.IconSize),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                }
+                item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = pluralStringResource(R.plurals.tamper_log_count, uiState.entries.size, uiState.entries.size),
+                            text = pluralStringResource(R.plurals.tamper_log_count, visibleEntries.size, visibleEntries.size),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
@@ -90,7 +132,18 @@ fun TamperLogTab(viewModel: TamperLogViewModel = hiltViewModel()) {
                         }
                     }
                 }
-                items(uiState.entries, key = { it.id }) { entry -> TamperLogRow(entry) }
+                if (visibleEntries.isEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.tamper_log_no_incidents),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 20.dp),
+                        )
+                    }
+                } else {
+                    items(visibleEntries, key = { it.id }) { entry -> TamperLogRow(entry) }
+                }
             }
         }
     }
@@ -112,6 +165,9 @@ fun TamperLogTab(viewModel: TamperLogViewModel = hiltViewModel()) {
 @Composable
 private fun TamperLogRow(item: TamperLogItemUi) {
     val colors = InternetFreiheitThemeExtras.statusColors
+    val isIncident = item.type.severity() == TamperSeverity.INCIDENT
+    val containerColor = if (isIncident) colors.blockedContainer else MaterialTheme.colorScheme.surfaceContainerHighest
+    val contentColor = if (isIncident) colors.onBlockedContainer else MaterialTheme.colorScheme.onSurfaceVariant
     ElevatedCard(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -119,8 +175,8 @@ private fun TamperLogRow(item: TamperLogItemUi) {
         ) {
             Surface(
                 shape = CircleShape,
-                color = colors.blockedContainer,
-                contentColor = colors.onBlockedContainer,
+                color = containerColor,
+                contentColor = contentColor,
                 modifier = Modifier.size(40.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -138,6 +194,31 @@ private fun TamperLogRow(item: TamperLogItemUi) {
             }
         }
     }
+}
+
+private fun TamperEventType.severity(): TamperSeverity = when (this) {
+    TamperEventType.SPECIAL_ALLOWANCE_GRANTED,
+    TamperEventType.REMOTE_COMMAND,
+    TamperEventType.DEVICE_REBOOT,
+    TamperEventType.RECOVERY_CODE_USED,
+    -> TamperSeverity.INFO
+    TamperEventType.WRONG_PIN,
+    TamperEventType.WRONG_RECOVERY_CODE,
+    TamperEventType.PIN_LOCKOUT,
+    TamperEventType.SETTINGS_ACCESS_BLOCKED,
+    TamperEventType.DEVICE_ADMIN_DISABLE_REQUESTED,
+    TamperEventType.DEVICE_ADMIN_DISABLED,
+    TamperEventType.ACCESSIBILITY_SERVICE_DISABLED,
+    TamperEventType.VPN_REVOKED,
+    TamperEventType.APP_STOP_ATTEMPT,
+    TamperEventType.SYSTEM_TIME_CHANGED,
+    TamperEventType.MULTI_WINDOW_BLOCKED,
+    TamperEventType.WRONG_RELEASE_PIN,
+    TamperEventType.REMOTE_COMMAND_REJECTED,
+    TamperEventType.PROTECTED_DATA_RESET,
+    TamperEventType.PIN_DISABLED,
+    TamperEventType.UNGUARDED_BOOT_DETECTED,
+    -> TamperSeverity.INCIDENT
 }
 
 @StringRes

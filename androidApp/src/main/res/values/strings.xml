@@ -616,4 +616,52 @@ Schlüssel: %2$s</string>
     <string name="protection_howto_battery">So geht’s: Im Dialog „Zulassen“ tippen, damit Android den Schutz nicht im Hintergrund beendet.</string>
     <string name="protection_howto_vpn">So geht’s: Im Dialog „OK“ tippen. Es wird kein Datenverkehr ins Internet umgeleitet – der VPN bleibt auf dem Gerät.</string>
     <string name="protection_howto_device_admin">So geht’s: Unten auf „Diese Geräteverwaltungs-App aktivieren“ tippen. Danach lässt sich die App nur mit Eltern-PIN entfernen.</string>
+
+    <!-- Holiday mode & category budgets -->
+    <string name="dashboard_holiday_mode_title">Ferienmodus</string>
+    <string name="dashboard_holiday_mode_body">Behandelt Wochentage wie Wochenende – Wochenend-Limits und -Zeitfenster gelten sofort.</string>
+    <string name="protection_category_budgets_title">Kategorie-Tagesbudgets</string>
+    <string name="protection_category_budgets_body">Gemeinsames Tageslimit für alle Apps einer Kategorie.</string>
+    <string name="protection_category_budget_off">Aus</string>
+    <string name="protection_category_budget_dialog_title">Tagesbudget: %1$s</string>
+
+    <!-- Authenticator key copy -->
+    <string name="authenticator_setup_copy_key">Schlüssel kopieren</string>
+    <string name="authenticator_setup_key_copied">Schlüssel kopiert</string>
+
+    <!-- App list sort, category filter & bulk actions -->
+    <string name="apps_refresh">App-Liste aktualisieren</string>
+    <string name="apps_select_mode">Mehrere Apps auswählen</string>
+    <string name="apps_sort_name">Name</string>
+    <string name="apps_sort_usage">Nutzung</string>
+    <string name="apps_sort_status">Status</string>
+    <string name="apps_sort_label">Sortieren: %1$s</string>
+    <string name="apps_category_all">Alle Kategorien</string>
+    <string name="apps_category_filter">Kategorie</string>
+    <plurals name="apps_selected_count">
+        <item quantity="one">%1$d App ausgewählt</item>
+        <item quantity="other">%1$d Apps ausgewählt</item>
+    </plurals>
+    <string name="apps_select_hint">Apps antippen zum Auswählen</string>
+    <string name="apps_bulk_block">Sperren</string>
+    <string name="apps_bulk_allow">Erlauben</string>
+    <string name="apps_bulk_limit">Limit</string>
+    <string name="apps_bulk_internet_off">Internet aus</string>
+    <string name="apps_bulk_internet_on">Internet an</string>
+    <string name="apps_bulk_limit_dialog_title">Tageslimit für Auswahl</string>
+    <string name="apps_bulk_blocked_message">Sperre gespeichert (%1$d).</string>
+    <string name="apps_bulk_allowed_message">Freigabe gespeichert (%1$d).</string>
+    <string name="apps_bulk_limit_set_message">Tageslimit (%1$d Min.) gespeichert (%2$d).</string>
+    <string name="apps_bulk_limit_cleared_message">Tageslimit entfernt (%1$d).</string>
+    <string name="apps_bulk_internet_blocked_message">Internet gesperrt (%1$d).</string>
+    <string name="apps_bulk_internet_allowed_message">Internet freigegeben (%1$d).</string>
+
+    <!-- App detail missing app -->
+    <string name="app_detail_not_installed_title">App nicht mehr installiert</string>
+    <string name="app_detail_not_installed_body">Die App „%1$s“ wurde offenbar von diesem Gerät entfernt.</string>
+
+    <!-- Tamper log filter -->
+    <string name="tamper_log_filter_all">Alle</string>
+    <string name="tamper_log_filter_incidents">Nur Vorfälle</string>
+    <string name="tamper_log_no_incidents">Keine Vorfälle protokolliert.</string>
 </resources>
