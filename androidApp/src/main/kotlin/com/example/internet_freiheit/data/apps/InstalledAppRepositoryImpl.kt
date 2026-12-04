@@ -1,11 +1,11 @@
 package com.example.internet_freiheit.data.apps
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
-import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.ContactsContract
@@ -140,12 +140,12 @@ class InstalledAppRepositoryImpl @Inject constructor(
             ?.mapTo(mutableSetOf()) { it.packageName }
             .orEmpty()
         val dialers = packagesFor(Intent(Intent.ACTION_DIAL)) + listOfNotNull(dialer)
-        val smsApps = packagesFor(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))) + listOfNotNull(sms)
+        val smsApps = packagesFor(Intent(Intent.ACTION_SENDTO, "smsto:".toUri())) + listOfNotNull(sms)
         val contacts = packagesFor(Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI))
         val cameras = packagesFor(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
         val clocks = packagesFor(Intent(AlarmClock.ACTION_SHOW_ALARMS))
         val browsers = packagesFor(
-            Intent(Intent.ACTION_VIEW, Uri.parse("http://www.example.com")).addCategory(Intent.CATEGORY_BROWSABLE),
+            Intent(Intent.ACTION_VIEW, "http://www.example.com".toUri()).addCategory(Intent.CATEGORY_BROWSABLE),
         ) - context.packageName
 
         val essential = buildSet {

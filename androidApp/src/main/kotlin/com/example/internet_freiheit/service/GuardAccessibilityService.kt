@@ -86,6 +86,8 @@ class GuardAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onWindowStateChanged(event, packageName)
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ->
                 if (packageName in SettingsGuardDetector.GUARDED_PACKAGES) checkSettings(event, packageName, throttled = true)
+            // Only the event types requested in accessibility_service_config.xml arrive here.
+            else -> Unit
         }
     }
 

@@ -336,9 +336,7 @@
 
     <!-- Release PIN management -->
     <string name="release_pin_card_body">Damit kann dein Kind Zeitlimits, Zeitfenster, Pausen, Lern- und Schlafenszeit für 15, 30 oder 60 Minuten pausieren, z. B. wenn du die PIN oder den aktuellen Authenticator-Code am Telefon durchgibst. Strafmodus, gesperrte Apps und Internet-Sperren bleiben bestehen. Jede Nutzung steht im Protokoll. Ändere die PIN, sobald sie öfter benutzt wurde als gedacht.</string>
-    <string name="release_pin_status_set">Eingerichtet</string>
     <string name="release_pin_status_none">Nicht eingerichtet</string>
-    <string name="release_pin_set">Festlegen</string>
     <string name="release_pin_change">Ändern</string>
     <string name="release_pin_remove">Entfernen</string>
     <string name="release_pin_field">Neue Freigabe-PIN (4 Ziffern)</string>

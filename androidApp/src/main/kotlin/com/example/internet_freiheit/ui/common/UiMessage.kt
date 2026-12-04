@@ -6,7 +6,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,13 +43,13 @@ class UiMessageQueue {
 /** Shows [message] in [hostState] once and reports it as shown. */
 @Composable
 fun UiMessageEffect(message: UiMessage?, hostState: SnackbarHostState, onShown: (Long) -> Unit) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     LaunchedEffect(message?.id) {
         val current = message ?: return@LaunchedEffect
-        val text = context.getString(current.textRes, *current.args.toTypedArray())
+        val text = resources.getString(current.textRes, *current.args.toTypedArray())
         val result = hostState.showSnackbar(
             message = text,
-            actionLabel = current.actionRes?.let(context::getString),
+            actionLabel = current.actionRes?.let(resources::getString),
             duration = if (current.onAction != null) SnackbarDuration.Long else SnackbarDuration.Short,
         )
         if (result == SnackbarResult.ActionPerformed) current.onAction?.invoke()

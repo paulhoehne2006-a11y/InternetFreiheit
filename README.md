@@ -1,31 +1,72 @@
-This is a Kotlin Multiplatform project targeting Android, iOS.
+# InternetFreiheit
 
-* [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform,
-  you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
+Android-Jugendschutz-App: Eltern legen fest, welche Apps wann und wie lange genutzt werden dürfen.
+Das Kind sieht jederzeit, was gerade gilt und wie es selbst mehr Zeit bekommt (Aufgaben, Belohnungen).
 
-* [/shared](./shared/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-  - [commonMain](./shared/src/commonMain/kotlin) is for code that’s common for all targets.
-  - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-    For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-    the [iosMain](./shared/src/iosMain/kotlin) folder would be the right place for such calls.
-    Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./shared/src/jvmMain/kotlin)
-    folder is the appropriate location.
+## Funktionen
 
-### Running the apps
+- **App-Regeln:** sperren, Zeitfenster (werktags/Wochenende, auch über Mitternacht), Tageslimits, „immer erlaubt“.
+- **Schnell-Modi:** Lern-Modus, Schlafenszeit (mit Zeitplan, „Heute beenden“), Sofort-Sperre. Laufende Modi lassen sich um +15/+30 Min verlängern.
+- **Aufgaben und Belohnungen:** Pflicht-Aufgaben sperren Spiele, Videos, Social Media und Browser, bis die Eltern sie bestätigen. Bonus-Aufgaben füllen ein Guthaben, das das Kind selbst einlösen kann, auch direkt auf dem Sperrbildschirm.
+- **Bildschirmpausen:** Nach 45 Minuten am Stück gibt es 10 Minuten Pause. Gilt auch über einen Neustart hinweg.
+- **Internet-Sperre:** Ein lokaler VPN schneidet einzelne Apps oder alle vom Netz ab. Es wird kein Datenverkehr nach außen umgeleitet.
+- **Sonderfreigabe:** Das Kind bekommt mit Freigabe-PIN oder Authenticator-Code 15/30/60 Minuten Extra-Zeit.
+- **Fernsteuerung vom iPhone:** Freigeben, Sperren und Lernzeit per Kurzbefehl über ntfy.sh, signiert mit einem geheimen Schlüssel.
+- **Protokoll und Wochenbericht:** Manipulationsversuche, Neustarts, Zeitänderungen, Freigaben.
 
-Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
+### Vorrang der Regeln
 
-- Android app: `./gradlew :androidApp:assembleDebug`
-- iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
+Eine Sperre schlägt jede Freigabe: Sofort-Sperre und gesperrte Apps bleiben auch während einer Sonderfreigabe gesperrt.
+Eine Sonderfreigabe hebt nur zeitliche Regeln auf (Zeitfenster, Limits, Pausen, Lern- und Schlafenszeit).
+Internet-Sperren bleiben ebenfalls bestehen.
+Die vollständige Reihenfolge steht in `AccessPolicyEngine`.
 
-### Running tests
+### Schutz gegen Umgehung
 
-Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
+- Geschützte Systemeinstellungen (Bedienungshilfen, VPN, Geräteadministratoren, Datum/Uhrzeit, Entwickleroptionen, App-Info der App) werden überdeckt.
+- Wird die Uhrzeit bei ausgeschalteter automatischer Zeit von Hand verstellt, sind Apps gesperrt, bis die Eltern bestätigen. Das gilt auch beim Verstellen in kleinen Schritten.
+  - Eine von Hand geänderte Zeitzone sperrt ebenfalls.
+  - Eine automatische Zeitzonenänderung, etwa im Urlaub, wird nur protokolliert.
+- Wird der VPN getrennt, startet er innerhalb einer Minute neu.
+- Ohne Bedienungshilfe übernimmt ein Notbetrieb über Nutzungsdaten und Overlay.
+- Eltern-PIN:
+  - Die Wartezeit nach Fehlversuchen steigt (30 s, 2, 10, 30 min).
+  - Nach 15 Fehlversuchen in Folge ist die PIN gesperrt. Dann hilft nur noch der 8-stellige Notfall-Code.
+  - Neue PINs dürfen nicht trivial sein (1111, 1234 …).
+- **Grenzen:** Abgesicherter Modus, Werksreset und Beenden per ADB kann eine App ohne Geräteeigentümer-Rechte nicht verhindern. Lücken im Schutz erscheinen danach im Protokoll.
 
-- Android tests: `./gradlew :shared:testAndroidHostTest`
-- iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
+## Aufbau
 
----
+Ein Modul `androidApp` mit Kotlin, Jetpack Compose, Hilt, Room und DataStore.
 
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
+| Paket | Inhalt |
+|---|---|
+| `domain` | Reine Regel-Logik ohne Android (`engine`, `model`, `usecase`), vollständig unit-getestet |
+| `data` | Room-Datenbank, verschlüsselter DataStore (Keystore, AES-GCM, PBKDF2 für PINs), Repositories |
+| `service` | Bedienungshilfe-Wächter, Sperr-Overlay, VPN, Vordergrund-Dienst, Watchdog, Fernsteuerung |
+| `ui` | Compose-Oberflächen für Kind, Eltern, Einrichtung und Sperrbildschirm |
+
+## Bauen und testen
+
+```powershell
+./gradlew :androidApp:assembleDebug
+```
+
+```powershell
+./gradlew :androidApp:testDebugUnitTest
+```
+
+```powershell
+./gradlew :androidApp:connectedDebugAndroidTest
+```
+
+```powershell
+./gradlew :androidApp:assembleRelease
+```
+
+- Die **Unit-Tests** prüfen Regel-Logik, Zeitfenster, Pausen, Belohnungen, Uhrzeit-Schutz, PIN-Sperre, Einrichtungsablauf und Fernsteuerungs-Codec.
+- Die **Gerätetests** (Emulator oder Handy) prüfen alle Datenbank-Migrationen (Schema 1 → 5) und das Belohnungskonto mit echter Datenbank.
+- **Release-Builds** werden mit R8 verkleinert. Für eine installierbare Release-APK muss noch eine Signatur eingerichtet werden.
+
+Debug-Builds erlauben Screenshots für Tests (`res/values/bools.xml` → `secure_windows`).
+In Release-Builds sind PIN- und Sperrbildschirme vor Screenshots geschützt.

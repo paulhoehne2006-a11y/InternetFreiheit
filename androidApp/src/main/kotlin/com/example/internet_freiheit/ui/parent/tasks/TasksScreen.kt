@@ -1,5 +1,7 @@
 package com.example.internet_freiheit.ui.parent.tasks
 
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.Role
 import com.example.internet_freiheit.ui.common.UiMessageEffect
 import com.example.internet_freiheit.ui.common.LocalSnackbarHostState
@@ -243,13 +245,13 @@ private fun TaskDialog(
 ) {
     var title by rememberSaveable { mutableStateOf(initial.title) }
     var kind by rememberSaveable { mutableStateOf(initial.kind) }
-    var bonusMinutes by rememberSaveable { mutableStateOf(initial.bonusMinutes) }
+    var bonusMinutes by rememberSaveable { mutableIntStateOf(initial.bonusMinutes) }
     var isWeekly by rememberSaveable { mutableStateOf(initial.isWeekly) }
-    var dateEpochDay by rememberSaveable { mutableStateOf(initial.date.toEpochDay()) }
+    var dateEpochDay by rememberSaveable { mutableLongStateOf(initial.date.toEpochDay()) }
     var days by remember { mutableStateOf(initial.days) }
     var showDatePicker by remember { mutableStateOf(false) }
-    var windowStart by rememberSaveable { mutableStateOf(initial.window?.startMinuteOfDay ?: NO_MINUTE) }
-    var windowEnd by rememberSaveable { mutableStateOf(initial.window?.endMinuteOfDay ?: NO_MINUTE) }
+    var windowStart by rememberSaveable { mutableIntStateOf(initial.window?.startMinuteOfDay ?: NO_MINUTE) }
+    var windowEnd by rememberSaveable { mutableIntStateOf(initial.window?.endMinuteOfDay ?: NO_MINUTE) }
     var showWindowPicker by remember { mutableStateOf(false) }
     val window = if (windowStart == NO_MINUTE) null else TimeWindow(windowStart, windowEnd)
     val setWindow = { value: TimeWindow? ->
