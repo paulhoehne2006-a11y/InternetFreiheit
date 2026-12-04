@@ -118,7 +118,7 @@ class EvaluateAppAccessUseCase @Inject constructor(
             isEssential = app?.isEssential == true,
             allowanceRemainingMillis = session.appAllowanceRemainingMillis(packageName),
             usedTodayMillis = usedToday,
-            quickModes = quickModes.observeStates().first(),
+            quickModes = quickModes.getStates(),
             time = clock.evaluationTime(),
             tasks = getTaskEffect(),
             deviceAllowanceRemainingMillis = session.deviceAllowanceRemainingMillis(),
@@ -139,7 +139,7 @@ class GetEffectiveRulesUseCase @Inject constructor(
 ) {
     suspend operator fun invoke(): Map<String, AppRule> {
         val now = clock.currentTimeMillis()
-        val stored = rules.observeRules().first().associateBy { it.packageName }
+        val stored = rules.getRules().associateBy { it.packageName }
         val defaults = installedApps.getLaunchableApps()
             .filterNot { it.packageName in stored }
             .associate { it.packageName to DefaultRules.forApp(it.packageName, it, now) }

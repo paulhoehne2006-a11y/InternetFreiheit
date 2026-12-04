@@ -7,13 +7,14 @@ import android.net.VpnService
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import com.example.internet_freiheit.di.IoDispatcher
 import com.example.internet_freiheit.domain.model.ProtectionStatus
 import com.example.internet_freiheit.domain.repository.ProtectionStatusRepository
 import com.example.internet_freiheit.domain.repository.UsageRepository
 import com.example.internet_freiheit.service.GuardAccessibilityService
 import com.example.internet_freiheit.receiver.ParentDeviceAdminReceiver
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,9 +24,10 @@ class ProtectionStatusRepositoryImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val usageRepository: UsageRepository,
     private val guardState: GuardStateStore,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ProtectionStatusRepository {
 
-    override suspend fun fetchStatus(): ProtectionStatus = withContext(Dispatchers.IO) {
+    override suspend fun fetchStatus(): ProtectionStatus = withContext(ioDispatcher) {
         currentStatus()
     }
 

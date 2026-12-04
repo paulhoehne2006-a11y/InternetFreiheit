@@ -157,6 +157,8 @@ class ParentAuthRepositoryImpl @Inject constructor(
                 pinSalt = pinSalt.toBase64(),
                 recoveryHash = recoveryHash.toBase64(),
                 recoverySalt = recoverySalt.toBase64(),
+                // The parents proved themselves: a release PIN the child disabled by guessing works again.
+                releaseLockout = StoredLockout(),
             ).withParentLockout(StoredLockout())
         }
         return recoveryCode

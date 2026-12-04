@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.AccessMode
 import com.example.internet_freiheit.domain.model.AppCategory
@@ -66,7 +67,9 @@ internal fun WhitelistCard(rule: AppRule, onChange: (Boolean) -> Unit) {
         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
         iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         trailing = {
+            val switchLabel = stringResource(R.string.app_detail_always_allowed)
             Switch(
+                modifier = Modifier.semantics { contentDescription = switchLabel },
                 checked = rule.alwaysAllowed,
                 onCheckedChange = {
                     haptic.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
@@ -150,7 +153,11 @@ private fun WindowRow(
                 )
             }
         }
-        Switch(checked = window != null, onCheckedChange = { onChange(if (it) defaultWindow else null) })
+        Switch(
+            checked = window != null,
+            onCheckedChange = { onChange(if (it) defaultWindow else null) },
+            modifier = Modifier.semantics { contentDescription = label },
+        )
     }
     if (showDialog && window != null) {
         TimeWindowDialog(
@@ -177,7 +184,9 @@ internal fun DailyLimitCard(rule: AppRule, onChange: (Int?) -> Unit, onWeekendCh
             stringResource(R.string.app_detail_daily_limit_off)
         },
         trailing = {
+            val switchLabel = stringResource(R.string.app_detail_daily_limit)
             Switch(
+                modifier = Modifier.semantics { contentDescription = switchLabel },
                 checked = limit != null,
                 onCheckedChange = { onChange(if (it) AppDetailViewModel.DEFAULT_DAILY_LIMIT_MINUTES else null) },
             )
@@ -191,7 +200,9 @@ internal fun DailyLimitCard(rule: AppRule, onChange: (Int?) -> Unit, onWeekendCh
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
+                val switchLabel = stringResource(R.string.app_detail_weekend_limit)
                 Switch(
+                    modifier = Modifier.semantics { contentDescription = switchLabel },
                     checked = weekendLimit != null,
                     onCheckedChange = { onWeekendChange(if (it) limit else null) },
                 )
@@ -238,7 +249,9 @@ internal fun InternetCard(rule: AppRule, blockAllInternet: Boolean, onChange: (B
         title = stringResource(R.string.app_internet_blocked),
         subtitle = stringResource(R.string.app_detail_internet_body),
         trailing = {
+            val switchLabel = stringResource(R.string.app_internet_blocked)
             Switch(
+                modifier = Modifier.semantics { contentDescription = switchLabel },
                 checked = (rule.internetBlocked || blockAllInternet) && !rule.alwaysAllowed,
                 enabled = !rule.alwaysAllowed && !blockAllInternet,
                 onCheckedChange = {

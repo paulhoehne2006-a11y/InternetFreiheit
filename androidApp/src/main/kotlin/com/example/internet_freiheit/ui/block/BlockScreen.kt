@@ -121,7 +121,7 @@ fun BlockOverlayContent(state: BlockOverlayState, actions: BlockOverlayActions) 
                 }
             }
             BlockStage.PARENT_OPTIONS -> ParentOptionsScreen(
-                appLabel = state.appLabel.orEmpty(),
+                appLabel = state.appLabel?.takeIf { it.isNotBlank() } ?: stringResource(R.string.block_this_app),
                 onGrant = actions::grantAllowance,
                 onOpenParentArea = actions::openParentArea,
                 onCancel = actions::cancelParentOptions,
@@ -203,11 +203,16 @@ private fun BlockMessageScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        if (uiState.reason is BlockReason.DailyLimitReached || uiState.reason is BlockReason.CategoryLimitReached) {
+        if (
+            uiState.reason is BlockReason.DailyLimitReached ||
+            uiState.reason is BlockReason.CategoryLimitReached ||
+            uiState.redeemSucceededMinutes != null
+        ) {
             RewardOffer(uiState, onRedeem)
         }
         val target = uiState.target
-        if (target is BlockTarget.App && uiState.appLabel != null) {
+        val displayLabel = uiState.appLabel?.takeIf { it.isNotBlank() }
+        if (target is BlockTarget.App && displayLabel != null) {
             Spacer(Modifier.height(28.dp))
             ElevatedCard(shape = MaterialTheme.shapes.large) {
                 Row(
@@ -216,7 +221,7 @@ private fun BlockMessageScreen(
                 ) {
                     AppIcon(target.packageName, size = 32.dp)
                     Spacer(Modifier.size(12.dp))
-                    Text(uiState.appLabel, style = MaterialTheme.typography.titleMedium)
+                    Text(displayLabel, style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -247,6 +252,20 @@ private fun BlockMessageScreen(
                     .fillMaxWidth()
                     .heightIn(min = 56.dp),
             ) { Text(stringResource(R.string.block_go_home)) }
+            if (uiState.reason is BlockReason.DailyLimitReached || uiState.reason is BlockReason.CategoryLimitReached) {
+                // Bonus tasks earn minutes that lift a used-up limit.
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onOpenTasks,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
+                ) {
+                    Icon(Icons.Outlined.TaskAlt, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.block_open_tasks))
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
@@ -271,35 +290,46 @@ private fun BlockMessageScreen(
 @Composable
 private fun RewardOffer(uiState: BlockOverlayState, onRedeem: (Int) -> Unit) {
     val balance = uiState.rewardBalanceMinutes
-    if (balance <= 0) return
+    val redeemedMinutes = uiState.redeemSucceededMinutes
+    if (balance <= 0 && redeemedMinutes == null) return
     val smallest = RewardPolicy.REDEEM_OPTIONS_MINUTES.min()
     Spacer(Modifier.height(24.dp))
     ElevatedCard(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Stars, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.size(10.dp))
-                Text(stringResource(R.string.block_reward_balance, balance), style = MaterialTheme.typography.titleMedium)
-            }
-            if (balance < smallest) {
-                Text(
-                    text = stringResource(R.string.block_reward_too_little, smallest, smallest - balance),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    RewardPolicy.REDEEM_OPTIONS_MINUTES.filter { it <= balance }.forEach { minutes ->
-                        FilledTonalButton(
-                            onClick = { onRedeem(minutes) },
-                            enabled = !uiState.isRedeeming,
-                        ) { Text(stringResource(R.string.child_reward_redeem, minutes)) }
+            if (balance > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Stars, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.size(10.dp))
+                    Text(stringResource(R.string.block_reward_balance, balance), style = MaterialTheme.typography.titleMedium)
+                }
+                if (balance < smallest) {
+                    Text(
+                        text = stringResource(R.string.block_reward_too_little, smallest, smallest - balance),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        RewardPolicy.REDEEM_OPTIONS_MINUTES.filter { it <= balance }.forEach { minutes ->
+                            FilledTonalButton(
+                                onClick = { onRedeem(minutes) },
+                                enabled = !uiState.isRedeeming,
+                            ) { Text(stringResource(R.string.child_reward_redeem, minutes)) }
+                        }
                     }
                 }
+            }
+            if (redeemedMinutes != null) {
+                Text(
+                    text = stringResource(R.string.block_reward_redeemed, redeemedMinutes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
             if (uiState.redeemFailed) {
                 Text(
@@ -384,7 +414,7 @@ private fun ParentOptionsScreen(
 @Composable
 private fun blockTitle(uiState: BlockOverlayState): String {
     // Until the evaluation is back, a neutral title instead of " ist gesperrt" without a name.
-    val app = uiState.appLabel ?: return stringResource(R.string.block_title_generic)
+    val app = uiState.appLabel?.takeIf { it.isNotBlank() } ?: return stringResource(R.string.block_title_generic)
     val end = uiState.endTimeText
     return when (val reason = uiState.reason) {
         BlockReason.AppBlocked, null -> stringResource(R.string.block_title_app_blocked, app)

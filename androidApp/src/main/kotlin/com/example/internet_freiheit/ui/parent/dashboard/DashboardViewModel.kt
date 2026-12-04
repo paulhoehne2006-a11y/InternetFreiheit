@@ -94,6 +94,9 @@ data class DashboardToday(
     val tasksWaiting: Int = 0,
 )
 
+/** A value loaded in the background; [failed] only while no value could be loaded at all. */
+internal data class Loadable<T : Any>(val value: T? = null, val failed: Boolean = false)
+
 data class DashboardUiState(
     /** The clock was set by hand; apps stay locked until the parent confirms the time. */
     val clockChanged: Boolean = false,
@@ -106,8 +109,12 @@ data class DashboardUiState(
     val warnings: List<DashboardWarning> = emptyList(),
     /** null while loading. */
     val usage: UsageSnapshot? = null,
+    /** Usage could not be read and nothing was loaded before. */
+    val usageFailed: Boolean = false,
     /** null while loading. */
     val weeklyReport: WeeklyReport? = null,
+    /** The weekly report could not be read and nothing was loaded before. */
+    val weeklyReportFailed: Boolean = false,
 )
 
 @HiltViewModel
@@ -149,14 +156,12 @@ class DashboardViewModel @Inject constructor(
     }
 
     /** Reloaded on request and once a minute, only while the overview is visible. */
-    private val usage: Flow<UsageSnapshot?> = combine(usageRefreshRequests, ticker(USAGE_REFRESH_MILLIS)) { _, _ -> }
-        .map<Unit, UsageSnapshot?> { loadUsage() }
-        .onStart { emit(null) }
+    private val usage: Flow<Loadable<UsageSnapshot>> = combine(usageRefreshRequests, ticker(USAGE_REFRESH_MILLIS)) { _, _ -> }
+        .loadEach("usage") { loadUsage() }
 
     /** Seven days of usage events are expensive to read: only on request and every 15 minutes. */
-    private val weeklyReport: Flow<WeeklyReport?> = combine(usageRefreshRequests, ticker(WEEKLY_REFRESH_MILLIS)) { _, _ -> }
-        .map<Unit, WeeklyReport?> { getWeeklyReport() }
-        .onStart { emit(null) }
+    private val weeklyReport: Flow<Loadable<WeeklyReport>> = combine(usageRefreshRequests, ticker(WEEKLY_REFRESH_MILLIS)) { _, _ -> }
+        .loadEach("weekly report") { getWeeklyReport() }
 
     private val today: Flow<DashboardToday> = combine(
         observeSpecialAllowanceEnd(),
@@ -181,8 +186,8 @@ class DashboardViewModel @Inject constructor(
         val internetBlockedAppCount = rules.count { it.internetBlocked && !it.alwaysAllowed }
         val isWeekendToday = settings.holidayMode || clock.evaluationTime().isWeekend
         val rulesByPackage = rules.associateBy { it.packageName }
-        val resolvedUsage = usageSnapshot?.copy(
-            topApps = usageSnapshot.topApps.map { item ->
+        val resolvedUsage = usageSnapshot.value?.copy(
+            topApps = usageSnapshot.value.topApps.map { item ->
                 item.copy(limitMinutes = rulesByPackage[item.packageName]?.dailyLimitFor(isWeekendToday))
             },
         )
@@ -196,9 +201,31 @@ class DashboardViewModel @Inject constructor(
             protectionStatus = status,
             warnings = warningsFor(status, hasInternetRules = settings.blockAllInternet || internetBlockedAppCount > 0),
             usage = resolvedUsage,
-            weeklyReport = weekly,
+            usageFailed = usageSnapshot.failed,
+            weeklyReport = weekly.value,
+            weeklyReportFailed = weekly.failed,
         )
     }.stateIn(viewModelScope, WhileUiSubscribed, DashboardUiState())
+
+    /**
+     * Loads on every upstream signal. A failed load keeps the last good value, so one read error
+     * neither ends the whole dashboard flow nor leaves a spinner turning forever.
+     */
+    private fun <T : Any> Flow<Unit>.loadEach(what: String, load: suspend () -> T): Flow<Loadable<T>> = flow {
+        emit(Loadable())
+        var last: T? = null
+        this@loadEach.collect {
+            try {
+                last = load()
+                emit(Loadable(last))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Loading $what failed", e)
+                emit(Loadable(last, failed = last == null))
+            }
+        }
+    }
 
     fun refresh() {
         statusRefreshJob?.cancel()

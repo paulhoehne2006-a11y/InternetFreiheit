@@ -5,6 +5,7 @@ import com.example.internet_freiheit.data.security.SecurityState
 import com.example.internet_freiheit.data.security.Totp
 import com.example.internet_freiheit.domain.model.RemoteCommandCodec
 import com.example.internet_freiheit.domain.model.RemoteConfig
+import com.example.internet_freiheit.domain.model.RemoteControlPolicy
 import com.example.internet_freiheit.domain.model.RemoteParseResult
 import com.example.internet_freiheit.domain.model.RemoteRejection
 import com.example.internet_freiheit.domain.repository.RemoteControlRepository
@@ -28,20 +29,52 @@ class RemoteControlRepositoryImpl @Inject constructor(
 
     override fun observeConfig(): Flow<RemoteConfig?> = dataStore.data.map { it.remoteConfig() }.distinctUntilChanged()
 
-    override suspend fun enable(): RemoteConfig = mutex.withLock {
+    override suspend fun enable(): RemoteConfig = enable(RemoteControlPolicy.SERVER)
+
+    override suspend fun enable(serverUrl: String): RemoteConfig = mutex.withLock {
+        val normalizedServer = requireNotNull(RemoteControlPolicy.normalizeServerUrl(serverUrl)) {
+            "Invalid remote server URL"
+        }
         val config = RemoteConfig(
             topic = TOPIC_PREFIX + Totp.base32(randomBytes(TOPIC_BYTES)).lowercase(),
             secret = Totp.base32(randomBytes(SECRET_BYTES)),
+            serverUrl = normalizedServer,
         )
         dataStore.updateData {
-            it.copy(remoteTopic = config.topic, remoteSecret = config.secret, remoteLastTimestamp = 0L, remoteLastMessageId = null)
+            it.copy(
+                remoteTopic = config.topic,
+                remoteSecret = config.secret,
+                remoteServerUrl = normalizedServer,
+                remoteLastTimestamp = 0L,
+                remoteLastMessageId = null,
+            )
         }
         config
     }
 
+    override suspend fun updateServerUrl(serverUrl: String): RemoteConfig? = mutex.withLock {
+        val normalizedServer = RemoteControlPolicy.normalizeServerUrl(serverUrl) ?: return@withLock null
+        var updated: RemoteConfig? = null
+        dataStore.updateData { state ->
+            val topic = state.remoteTopic ?: return@updateData state
+            val secret = state.remoteSecret ?: return@updateData state
+            updated = RemoteConfig(topic = topic, secret = secret, serverUrl = normalizedServer)
+            state.copy(remoteServerUrl = normalizedServer, remoteLastMessageId = null)
+        }
+        updated
+    }
+
     override suspend fun disable() {
         mutex.withLock {
-            dataStore.updateData { it.copy(remoteTopic = null, remoteSecret = null, remoteLastTimestamp = 0L, remoteLastMessageId = null) }
+            dataStore.updateData {
+                it.copy(
+                    remoteTopic = null,
+                    remoteSecret = null,
+                    remoteServerUrl = null,
+                    remoteLastTimestamp = 0L,
+                    remoteLastMessageId = null,
+                )
+            }
         }
     }
 
@@ -67,7 +100,8 @@ class RemoteControlRepositoryImpl @Inject constructor(
     private fun SecurityState.remoteConfig(): RemoteConfig? {
         val topic = remoteTopic ?: return null
         val secret = remoteSecret ?: return null
-        return RemoteConfig(topic, secret)
+        val server = remoteServerUrl?.let(RemoteControlPolicy::normalizeServerUrl) ?: RemoteControlPolicy.SERVER
+        return RemoteConfig(topic = topic, secret = secret, serverUrl = server)
     }
 
     private companion object {

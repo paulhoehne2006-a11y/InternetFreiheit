@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
+import android.util.LruCache
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -54,7 +55,7 @@ class GuardAccessibilityService : AccessibilityService() {
     lateinit var screenState: ScreenStateMonitor
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val activityClassCache = HashMap<String, Boolean>()
+    private val activityClassCache = LruCache<String, Boolean>(ACTIVITY_CLASS_CACHE_SIZE)
     private lateinit var settingsGuardDetector: SettingsGuardDetector
 
     private var screenStateJob: Job? = null
@@ -109,7 +110,13 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        activityClassCache.evictAll()
+    }
+
     override fun onDestroy() {
+        activityClassCache.evictAll()
         blockOverlay.detachAccessibilityService(this)
         scope.cancel()
         super.onDestroy()
@@ -298,24 +305,26 @@ class GuardAccessibilityService : AccessibilityService() {
     /** Filters out dialogs, toasts and popups, which also emit window state events. */
     private fun isActivity(packageName: String, className: String): Boolean {
         val key = "$packageName/$className"
-        return activityClassCache.getOrPut(key) {
-            try {
-                val component = ComponentName(packageName, className)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    packageManager.getActivityInfo(component, PackageManager.ComponentInfoFlags.of(0))
-                } else {
-                    @Suppress("DEPRECATION")
-                    packageManager.getActivityInfo(component, 0)
-                }
-                true
-            } catch (e: PackageManager.NameNotFoundException) {
-                false
+        activityClassCache.get(key)?.let { return it }
+        val resolved = try {
+            val component = ComponentName(packageName, className)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getActivityInfo(component, PackageManager.ComponentInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getActivityInfo(component, 0)
             }
+            true
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
         }
+        activityClassCache.put(key, resolved)
+        return resolved
     }
 
     private companion object {
         const val BASE_EVENT_TYPES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        const val ACTIVITY_CLASS_CACHE_SIZE = 256
         const val SETTINGS_CHECK_THROTTLE_MILLIS = 400L
         const val LOG_DEBOUNCE_MILLIS = 10_000L
         const val MULTI_WINDOW_RECHECK_MILLIS = 60_000L

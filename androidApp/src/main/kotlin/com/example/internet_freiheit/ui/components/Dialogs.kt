@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,10 +88,14 @@ fun TimeWindowDialog(
                     } else {
                         val end = endState.hour * 60 + endState.minute
                         // "until 00:00" means end of day, but 00:00–00:00 stays an (invalid) empty window.
-                        val endOfDay = end == 0 && startMinute > 0
-                        val window = TimeWindow(startMinute, if (endOfDay) TimeWindow.MINUTES_PER_DAY else end)
-                        error = validate(window)
-                        if (error == null) onConfirm(window)
+                        val resolvedEnd = if (end == 0 && startMinute > 0) TimeWindow.MINUTES_PER_DAY else end
+                        if (startMinute == resolvedEnd) {
+                            error = R.string.time_window_error_empty
+                        } else {
+                            val window = TimeWindow(startMinute, resolvedEnd)
+                            error = validate(window)
+                            if (error == null) onConfirm(window)
+                        }
                     }
                 },
             ) {
@@ -124,7 +127,8 @@ fun DurationDialog(
     onConfirm: (Long?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedIndex by remember { mutableIntStateOf(0) }
+    var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
+    val safeIndex = if (options.isEmpty()) 0 else selectedIndex.coerceIn(0, options.lastIndex)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, modifier = Modifier.semantics { heading() }) },
@@ -135,7 +139,7 @@ fun DurationDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .selectable(
-                                selected = index == selectedIndex,
+                                selected = index == safeIndex,
                                 onClick = { selectedIndex = index },
                                 role = Role.RadioButton,
                             )
@@ -143,7 +147,7 @@ fun DurationDialog(
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = index == selectedIndex, onClick = null)
+                        RadioButton(selected = index == safeIndex, onClick = null)
                         Text(
                             text = option.label,
                             style = MaterialTheme.typography.bodyLarge,
@@ -154,7 +158,10 @@ fun DurationDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(options[selectedIndex].durationMillis) }) { Text(confirmLabel) }
+            TextButton(
+                onClick = { options.getOrNull(safeIndex)?.let { onConfirm(it.durationMillis) } },
+                enabled = options.isNotEmpty(),
+            ) { Text(confirmLabel) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }

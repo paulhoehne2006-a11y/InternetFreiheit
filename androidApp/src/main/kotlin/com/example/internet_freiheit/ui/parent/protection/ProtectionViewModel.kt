@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.AppCategory
 import com.example.internet_freiheit.domain.model.AuthenticatorSetup
+import com.example.internet_freiheit.domain.model.ProtectionSettings
 import com.example.internet_freiheit.domain.model.ProtectionStatus
 import com.example.internet_freiheit.domain.model.ReleaseMethod
 import com.example.internet_freiheit.domain.repository.EnforcementController
@@ -39,6 +40,8 @@ data class ProtectionUiState(
     val breakReminderEnabled: Boolean = false,
     val holidayMode: Boolean = false,
     val categoryDailyLimitsMinutes: Map<AppCategory, Int> = emptyMap(),
+    val breakUseMinutes: Int = ProtectionSettings.DEFAULT_BREAK_USE_MINUTES,
+    val breakDurationMinutes: Int = ProtectionSettings.DEFAULT_BREAK_DURATION_MINUTES,
 )
 
 @HiltViewModel
@@ -80,6 +83,8 @@ class ProtectionViewModel @Inject constructor(
             breakReminderEnabled = settings.breakReminderEnabled,
             holidayMode = settings.holidayMode,
             categoryDailyLimitsMinutes = settings.categoryDailyLimitsMinutes,
+            breakUseMinutes = settings.breakUseMinutes,
+            breakDurationMinutes = settings.breakDurationMinutes,
         )
     }.stateIn(viewModelScope, WhileUiSubscribed, ProtectionUiState())
 
@@ -97,11 +102,31 @@ class ProtectionViewModel @Inject constructor(
         }
     }
 
+    fun setBreakPolicy(useMinutes: Int, breakMinutes: Int) {
+        viewModelScope.launch {
+            try {
+                settingsRepository.setBreakPolicy(useMinutes, breakMinutes)
+                enforcement.refresh()
+                messages.show(R.string.protection_break_policy_saved, useMinutes, breakMinutes)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Updating break policy ($useMinutes / $breakMinutes) failed", e)
+                messages.show(R.string.action_failed_message)
+            }
+        }
+    }
+
     fun setCategoryDailyLimit(category: AppCategory, minutes: Int?) {
         viewModelScope.launch {
             try {
                 settingsRepository.setCategoryDailyLimit(category, minutes)
                 enforcement.refresh()
+                if (minutes != null && minutes > 0) {
+                    messages.show(R.string.protection_category_budget_saved, minutes)
+                } else {
+                    messages.show(R.string.protection_category_budget_cleared)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

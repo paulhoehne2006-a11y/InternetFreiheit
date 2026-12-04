@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -22,11 +23,21 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 object AppIconCache {
-    private val cache = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
+    private const val MIN_CACHE_BYTES = 8L * 1024L * 1024L
+    private const val MAX_CACHE_BYTES = 24L * 1024L * 1024L
+
+    private val cacheSizeBytes: Int =
+        (Runtime.getRuntime().maxMemory() / 16L).coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES).toInt()
+
+    private val cache = object : LruCache<String, ImageBitmap>(cacheSizeBytes) {
         override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
     }
+
+    private val missingPackages: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
 
     internal fun get(key: String): ImageBitmap? = cache.get(key)
 
@@ -34,8 +45,15 @@ object AppIconCache {
         cache.put(key, bitmap)
     }
 
+    internal fun isMissing(packageName: String): Boolean = packageName in missingPackages
+
+    internal fun markMissing(packageName: String) {
+        missingPackages.add(packageName)
+    }
+
     fun clear() {
         cache.evictAll()
+        missingPackages.clear()
     }
 }
 
@@ -49,20 +67,26 @@ fun AppIcon(
     val context = LocalContext.current
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     val cacheKey = "$packageName@$sizePx"
-    val icon by produceState(initialValue = AppIconCache.get(cacheKey), cacheKey) {
-        if (value != null) return@produceState
+    val icon by produceState(
+        initialValue = if (sizePx > 0) AppIconCache.get(cacheKey) else null,
+        cacheKey,
+        packageName,
+        sizePx,
+    ) {
+        if (value != null || sizePx <= 0 || AppIconCache.isMissing(packageName)) return@produceState
         value = withContext(Dispatchers.IO) {
             try {
                 context.packageManager.getApplicationIcon(packageName)
                     .toBitmap(width = sizePx, height = sizePx)
                     .asImageBitmap()
                     .also { AppIconCache.put(cacheKey, it) }
-            } catch (e: PackageManager.NameNotFoundException) {
+            } catch (_: PackageManager.NameNotFoundException) {
+                AppIconCache.markMissing(packageName)
                 null
             }
         }
     }
-    val shape = RoundedCornerShape(size * 0.28f)
+    val shape = remember(size) { RoundedCornerShape(size * 0.28f) }
     val current = icon
     if (current != null) {
         Image(bitmap = current, contentDescription = null, modifier = modifier.size(size).clip(shape))

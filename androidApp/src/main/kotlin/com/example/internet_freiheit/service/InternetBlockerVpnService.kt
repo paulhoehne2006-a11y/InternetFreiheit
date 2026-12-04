@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.example.internet_freiheit.MainActivity
@@ -24,7 +25,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.FileInputStream
 import java.io.IOException
 import javax.inject.Inject
 
@@ -63,10 +63,13 @@ class InternetBlockerVpnService : VpnService() {
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
     private val mutex = Mutex()
+    private val tunnelLock = Any()
     private var tunnel: ParcelFileDescriptor? = null
     private var drainThread: Thread? = null
     private var appliedPolicy: InternetPolicy? = null
     private var appliedAlwaysOn: Boolean? = null
+    @Volatile
+    private var destroyed = false
 
     private sealed interface TunnelDecision {
         data object Close : TunnelDecision
@@ -92,12 +95,16 @@ class InternetBlockerVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        synchronized(tunnelLock) {
+            destroyed = true
+        }
         closeTunnel()
         scope.cancel()
         super.onDestroy()
     }
 
     private suspend fun applyCurrentPolicy() = mutex.withLock {
+        if (destroyed) return@withLock
         val policy = try {
             computeInternetPolicy()
         } catch (e: Exception) {
@@ -120,10 +127,25 @@ class InternetBlockerVpnService : VpnService() {
             }
             is TunnelDecision.Open -> {
                 closeTunnel()
-                tunnel = decision.descriptor
-                isTunnelUp = true
-                isUnrestrictedIdle = false
-                startDrain(decision.descriptor)
+                val installed = synchronized(tunnelLock) {
+                    if (destroyed) {
+                        false
+                    } else {
+                        tunnel = decision.descriptor
+                        isTunnelUp = true
+                        isUnrestrictedIdle = false
+                        startDrain(decision.descriptor)
+                        true
+                    }
+                }
+                if (!installed) {
+                    try {
+                        decision.descriptor.close()
+                    } catch (e: IOException) {
+                        Log.w(TAG, "Closing stale tunnel failed", e)
+                    }
+                    return@withLock
+                }
                 appliedPolicy = policy
                 appliedAlwaysOn = alwaysOn
                 guardState.vpnLockdownEnabled = isLockdownEnabled
@@ -208,7 +230,7 @@ class InternetBlockerVpnService : VpnService() {
         drainThread = Thread({
             val buffer = ByteArray(MTU)
             try {
-                FileInputStream(descriptor.fileDescriptor).use { input ->
+                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
                     while (!Thread.currentThread().isInterrupted) {
                         if (input.read(buffer) < 0) break
                     }
@@ -223,15 +245,29 @@ class InternetBlockerVpnService : VpnService() {
     }
 
     private fun closeTunnel() {
-        drainThread?.interrupt()
-        drainThread = null
+        val thread: Thread?
+        val currentTunnel: ParcelFileDescriptor?
+        synchronized(tunnelLock) {
+            thread = drainThread
+            drainThread = null
+            currentTunnel = tunnel
+            tunnel = null
+            isTunnelUp = false
+        }
+        thread?.interrupt()
         try {
-            tunnel?.close()
+            currentTunnel?.close()
         } catch (e: IOException) {
             Log.w(TAG, "Closing tunnel failed", e)
         }
-        tunnel = null
-        isTunnelUp = false
+        // Closing the descriptor wakes the blocked read; waiting for the thread must never stall the main thread.
+        if (thread != null && thread !== Thread.currentThread() && Looper.myLooper() != Looper.getMainLooper()) {
+            try {
+                thread.join(DRAIN_JOIN_TIMEOUT_MILLIS)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
     }
 
     companion object {
@@ -241,6 +277,7 @@ class InternetBlockerVpnService : VpnService() {
         private const val BLACKHOLE_DNS_V4 = "10.215.173.2"
         private const val BLACKHOLE_DNS_V6 = "fdcf:7e2b:52a1::2"
         private const val MTU = 1500
+        private const val DRAIN_JOIN_TIMEOUT_MILLIS = 500L
 
         /** True while a tunnel of this process is established; lets the guard restart a lost VPN quickly. */
         @Volatile

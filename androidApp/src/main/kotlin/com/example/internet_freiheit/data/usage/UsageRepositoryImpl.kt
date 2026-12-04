@@ -5,10 +5,11 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.Process
+import com.example.internet_freiheit.di.IoDispatcher
 import com.example.internet_freiheit.domain.repository.UsageRepository
 import com.example.internet_freiheit.domain.time.ClockSource
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -17,10 +18,110 @@ import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Pure value representation of an Android [UsageEvents.Event] for deterministic JVM testing. */
+internal data class UsageEventRecord(
+    val packageName: String,
+    val className: String?,
+    val eventType: Int,
+    val timeStamp: Long,
+)
+
+/**
+ * Foreground time per package in `[start, end]`. Sessions are built per activity from resume/pause
+ * events; they end at pause/stop, device shutdown, screen off or keyguard shown. Intervals of one
+ * package are merged so split-screen activities count once.
+ */
+internal fun computeForegroundTotals(
+    events: List<UsageEventRecord>,
+    start: Long,
+    end: Long,
+    initiallyOpenPackage: String? = null,
+): Map<String, Long> = computeForegroundTotals(
+    events = events,
+    start = start,
+    end = end,
+    initiallyOpenKeys = initiallyOpenPackage?.takeIf { it.isNotEmpty() }?.let { setOf(it) }.orEmpty(),
+)
+
+internal fun computeForegroundTotals(
+    events: List<UsageEventRecord>,
+    start: Long,
+    end: Long,
+    initiallyOpenKeys: Set<String>,
+): Map<String, Long> {
+    if (end <= start) return emptyMap()
+    val resumedAt = HashMap<String, Long>()
+    initiallyOpenKeys.forEach { resumedAt[it] = start }
+    val seenKeys = HashSet<String>()
+    val intervals = HashMap<String, MutableList<LongArray>>()
+
+    fun add(packageName: String, from: Long, to: Long) {
+        val clippedFrom = maxOf(from, start)
+        val clippedTo = minOf(to, end)
+        if (clippedTo > clippedFrom) {
+            intervals.getOrPut(packageName) { ArrayList() } += longArrayOf(clippedFrom, clippedTo)
+        }
+    }
+
+    fun closeAll(at: Long) {
+        resumedAt.forEach { (openKey, since) -> add(openKey.substringBefore('/'), since, at) }
+        resumedAt.clear()
+    }
+
+    for (event in events) {
+        when (event.eventType) {
+            UsageEvents.Event.ACTIVITY_RESUMED -> {
+                val pkg = event.packageName.takeIf { it.isNotEmpty() } ?: continue
+                // If this package was seeded as a bare package name (no className), fold its prefix interval.
+                resumedAt.remove(pkg)?.let { since -> add(pkg, since, event.timeStamp) }
+                val key = "$pkg/${event.className}"
+                resumedAt[key] = event.timeStamp
+                seenKeys += key
+            }
+            UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
+                val pkg = event.packageName.takeIf { it.isNotEmpty() } ?: continue
+                val key = "$pkg/${event.className}"
+                // A pause without a resume in range: the app was already open at the start of the range.
+                val since = resumedAt.remove(key)
+                    ?: resumedAt.remove(pkg)
+                    ?: if (key !in seenKeys) start else null
+                if (since != null) add(pkg, since, event.timeStamp)
+                seenKeys += key
+            }
+            UsageEvents.Event.DEVICE_SHUTDOWN,
+            UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+            UsageEvents.Event.KEYGUARD_SHOWN,
+            -> closeAll(event.timeStamp)
+        }
+    }
+    closeAll(end)
+    return intervals.mapValues { (_, list) -> mergedIntervalLength(list) }.filterValues { it > 0L }
+}
+
+/** Total length of [intervals] `(from, to)` with overlaps counted once. */
+private fun mergedIntervalLength(intervals: MutableList<LongArray>): Long {
+    intervals.sortBy { it[0] }
+    var total = 0L
+    var curFrom = intervals[0][0]
+    var curTo = intervals[0][1]
+    for (i in 1 until intervals.size) {
+        val (from, to) = intervals[i]
+        if (from <= curTo) {
+            curTo = maxOf(curTo, to)
+        } else {
+            total += curTo - curFrom
+            curFrom = from
+            curTo = to
+        }
+    }
+    return total + (curTo - curFrom)
+}
+
 @Singleton
 class UsageRepositoryImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val clock: ClockSource,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : UsageRepository {
 
     private val usageStatsManager = context.getSystemService(UsageStatsManager::class.java)
@@ -50,7 +151,7 @@ class UsageRepositoryImpl @Inject constructor(
             val nowWall = clock.currentTimeMillis()
             val dayStart = startOfDay(nowWall)
             if (dayStart == cachedDayStart && nowElapsed - cachedAtElapsed < CACHE_TTL_MILLIS) return@withLock cachedTotals
-            val totals = withContext(Dispatchers.IO) { foregroundTotals(dayStart, nowWall) }
+            val totals = withContext(ioDispatcher) { foregroundTotals(dayStart, nowWall) }
             cachedTotals = totals
             cachedAtElapsed = nowElapsed
             cachedDayStart = dayStart
@@ -60,13 +161,13 @@ class UsageRepositoryImpl @Inject constructor(
 
     override suspend fun usageBetweenMillis(startMillis: Long, endMillis: Long): Map<String, Long> {
         if (!hasUsageAccess()) return emptyMap()
-        return withContext(Dispatchers.IO) { foregroundTotals(startMillis, endMillis) }
+        return withContext(ioDispatcher) { foregroundTotals(startMillis, endMillis) }
     }
 
     override suspend fun currentForegroundPackage(): String? {
         if (!hasUsageAccess()) return null
         return foregroundMutex.withLock {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 val end = clock.currentTimeMillis()
                 val events = usageStatsManager.queryEvents(foregroundTracker.windowStart(end), end)
                     ?: return@withContext foregroundTracker.currentPackage
@@ -93,67 +194,23 @@ class UsageRepositoryImpl @Inject constructor(
      */
     private fun foregroundTotals(start: Long, end: Long): Map<String, Long> {
         val events = usageStatsManager.queryEvents(start, end) ?: return emptyMap()
+        val records = ArrayList<UsageEventRecord>()
         val event = UsageEvents.Event()
-        val resumedAt = HashMap<String, Long>()
-        openAtStart(start).forEach { resumedAt[it] = start }
-        val seenKeys = HashSet<String>()
-        val intervals = HashMap<String, MutableList<LongArray>>()
-
-        fun add(packageName: String, from: Long, to: Long) {
-            val clippedFrom = maxOf(from, start)
-            val clippedTo = minOf(to, end)
-            if (clippedTo > clippedFrom) intervals.getOrPut(packageName) { ArrayList() } += longArrayOf(clippedFrom, clippedTo)
-        }
-
-        fun closeAll(at: Long) {
-            resumedAt.forEach { (openKey, since) -> add(openKey.substringBefore('/'), since, at) }
-            resumedAt.clear()
-        }
-
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> {
-                    val pkg = event.packageName ?: continue
-                    val key = "$pkg/${event.className}"
-                    resumedAt[key] = event.timeStamp
-                    seenKeys += key
-                }
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
-                    val pkg = event.packageName ?: continue
-                    val key = "$pkg/${event.className}"
-                    // A pause without a resume in range: the app was already open at the start of the range.
-                    val since = resumedAt.remove(key) ?: if (key !in seenKeys) start else null
-                    if (since != null) add(pkg, since, event.timeStamp)
-                    seenKeys += key
-                }
-                UsageEvents.Event.DEVICE_SHUTDOWN,
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE,
-                UsageEvents.Event.KEYGUARD_SHOWN,
-                -> closeAll(event.timeStamp)
-            }
+            records += UsageEventRecord(
+                packageName = event.packageName.orEmpty(),
+                className = event.className,
+                eventType = event.eventType,
+                timeStamp = event.timeStamp,
+            )
         }
-        closeAll(end)
-        return intervals.mapValues { (_, list) -> mergedLength(list) }.filterValues { it > 0L }
-    }
-
-    /** Total length of [intervals] (from, to) with overlaps counted once. */
-    private fun mergedLength(intervals: MutableList<LongArray>): Long {
-        intervals.sortBy { it[0] }
-        var total = 0L
-        var curFrom = intervals[0][0]
-        var curTo = intervals[0][1]
-        for (i in 1 until intervals.size) {
-            val (from, to) = intervals[i]
-            if (from <= curTo) {
-                curTo = maxOf(curTo, to)
-            } else {
-                total += curTo - curFrom
-                curFrom = from
-                curTo = to
-            }
-        }
-        return total + (curTo - curFrom)
+        return computeForegroundTotals(
+            events = records,
+            start = start,
+            end = end,
+            initiallyOpenKeys = openAtStart(start),
+        )
     }
 
     /**

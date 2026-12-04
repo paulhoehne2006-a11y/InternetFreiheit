@@ -12,6 +12,8 @@ data class StoredProtectionSettings(
     val breakReminderEnabled: Boolean = false,
     val holidayMode: Boolean = false,
     val categoryDailyLimitsMinutes: Map<String, Int> = emptyMap(),
+    val breakUseMinutes: Int = ProtectionSettings.DEFAULT_BREAK_USE_MINUTES,
+    val breakDurationMinutes: Int = ProtectionSettings.DEFAULT_BREAK_DURATION_MINUTES,
 ) {
     fun toDomain(): ProtectionSettings = ProtectionSettings(
         blockAllInternet = blockAllInternet,
@@ -23,6 +25,14 @@ data class StoredProtectionSettings(
             if (minutes !in 1..TimeWindow.MINUTES_PER_DAY) return@mapNotNull null
             category to minutes
         }.toMap(),
+        breakUseMinutes = breakUseMinutes.coerceIn(
+            ProtectionSettings.MIN_BREAK_USE_MINUTES,
+            ProtectionSettings.MAX_BREAK_USE_MINUTES,
+        ),
+        breakDurationMinutes = breakDurationMinutes.coerceIn(
+            ProtectionSettings.MIN_BREAK_DURATION_MINUTES,
+            ProtectionSettings.MAX_BREAK_DURATION_MINUTES,
+        ),
     )
 
     companion object {
@@ -34,6 +44,8 @@ data class StoredProtectionSettings(
             categoryDailyLimitsMinutes = settings.categoryDailyLimitsMinutes
                 .filterValues { it in 1..TimeWindow.MINUTES_PER_DAY }
                 .mapKeys { (category, _) -> category.name },
+            breakUseMinutes = settings.breakUseMinutes,
+            breakDurationMinutes = settings.breakDurationMinutes,
         )
     }
 }

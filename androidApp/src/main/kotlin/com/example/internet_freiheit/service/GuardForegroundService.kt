@@ -113,9 +113,11 @@ class GuardForegroundService : Service() {
         }
     }
 
-    /** Polls the foreground app only while the accessibility guard is missing and the screen is on. */
+    /** Polls the foreground app only while the accessibility guard is missing and the device is unlocked. */
     private suspend fun fallbackLoop() {
-        combine(blockOverlay.accessibilityConnected, screenState.interactive) { connected, interactive -> !connected && interactive }
+        combine(blockOverlay.accessibilityConnected, screenState.unlockedAndInteractive) { connected, unlocked ->
+            !connected && unlocked
+        }
             .distinctUntilChanged()
             .collectLatest { active ->
                 if (!active) return@collectLatest
@@ -126,8 +128,9 @@ class GuardForegroundService : Service() {
             }
     }
 
-    /** Needs usage access and the overlay permission. */
+    /** Needs usage access, overlay permission and an unlocked screen so we never cover the keyguard. */
     private suspend fun fallbackEnforcement() {
+        if (screenState.isKeyguardLocked()) return
         if (!usageRepository.hasUsageAccess() || !Settings.canDrawOverlays(this)) return
         val packageName = usageRepository.currentForegroundPackage() ?: return
         blockOverlay.onActivityForeground(packageName)

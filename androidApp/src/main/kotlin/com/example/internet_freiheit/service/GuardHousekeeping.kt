@@ -1,8 +1,12 @@
 package com.example.internet_freiheit.service
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import com.example.internet_freiheit.data.system.GuardStateStore
@@ -42,6 +46,7 @@ class GuardHousekeeping @Inject constructor(
     private val session: ParentSessionRepository,
 ) {
     private val mutex = Mutex()
+    private var hasRecordedHeartbeatInProcess = false
 
     /**
      * Records that the guard is alive. Detects interruptions of the guard (uptime excludes deep sleep,
@@ -87,10 +92,10 @@ class GuardHousekeeping @Inject constructor(
         val last = stateStore.readHeartbeat()
         if (last != null && bootCount >= 0 && last.bootCount >= 0 && last.bootCount == bootCount && uptime >= last.uptimeMillis) {
             val gap = uptime - last.uptimeMillis
-            if (gap > GUARD_GAP_THRESHOLD_MILLIS) {
+            val jump = wallOffset - last.wallClockOffsetMillis
+            if (gap > GUARD_GAP_THRESHOLD_MILLIS && isAppStopAttempt(elapsed, jump)) {
                 tamperLog.log(TamperEventType.APP_STOP_ATTEMPT, context.resources.durationText(gap))
             }
-            val jump = wallOffset - last.wallClockOffsetMillis
             if (abs(jump) > TIME_JUMP_THRESHOLD_MILLIS) {
                 tamperLog.log(TamperEventType.SYSTEM_TIME_CHANGED, (if (jump > 0) "+" else "−") + context.resources.durationText(abs(jump)))
             }
@@ -145,6 +150,7 @@ class GuardHousekeeping @Inject constructor(
             stateStore.writePreTamperClockReference(null)
         }
         stateStore.writeHeartbeat(GuardStateStore.Heartbeat(uptime, bootCount, wallOffset))
+        hasRecordedHeartbeatInProcess = true
     }
 
     private suspend fun runTickLocked() {
@@ -223,9 +229,58 @@ class GuardHousekeeping @Inject constructor(
         stateStore.accessibilityWasEnabled = enabled
     }
 
+    /**
+     * Distinguishes real process kills/force-stops from simple Doze delays inside the same running
+     * process. Only a fresh process start after a heartbeat gap can be a stop attempt, and when the
+     * system provides exit reasons we confirm it was not a benign crash, update, or low-memory kill.
+     */
+    private fun isAppStopAttempt(elapsedMillis: Long, wallClockJumpMillis: Long): Boolean {
+        if (hasRecordedHeartbeatInProcess) return false
+        val currentPid = Process.myPid()
+        val exits = runCatching {
+            context.getSystemService(ActivityManager::class.java)
+                ?.getHistoricalProcessExitReasons(context.packageName, 0, MAX_EXIT_REASONS)
+        }.getOrNull().orEmpty()
+        val bootStartWall = clock.currentTimeMillis() - elapsedMillis
+        val wallClockReliable = abs(wallClockJumpMillis) <= TIME_JUMP_THRESHOLD_MILLIS
+        val lastExit = exits.firstOrNull { exit ->
+            exit.pid != currentPid &&
+                (!wallClockReliable || exit.timestamp >= bootStartWall - EXIT_TIMESTAMP_SKEW_MILLIS)
+        } ?: return true
+        if (lastExit.reason in STOP_ATTEMPT_EXIT_REASONS) return true
+        if (isBenignExitReason(lastExit.reason)) return false
+        return true
+    }
+
+    private fun isBenignExitReason(reason: Int): Boolean = when (reason) {
+        ApplicationExitInfo.REASON_EXIT_SELF,
+        ApplicationExitInfo.REASON_LOW_MEMORY,
+        ApplicationExitInfo.REASON_CRASH,
+        ApplicationExitInfo.REASON_CRASH_NATIVE,
+        ApplicationExitInfo.REASON_ANR,
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE,
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED,
+        -> true
+        else -> (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && reason == ApplicationExitInfo.REASON_FREEZER) ||
+            (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    (reason == ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE || reason == ApplicationExitInfo.REASON_PACKAGE_UPDATED)
+                )
+    }
+
     private companion object {
         const val GUARD_GAP_THRESHOLD_MILLIS = 3 * 60_000L
         const val TIME_JUMP_THRESHOLD_MILLIS = 2 * 60_000L
         const val MAX_BOOT_BROADCAST_ELAPSED_MILLIS = 5 * 60_000L
+        const val EXIT_TIMESTAMP_SKEW_MILLIS = 60_000L
+        const val MAX_EXIT_REASONS = 5
+        val STOP_ATTEMPT_EXIT_REASONS = setOf(
+            ApplicationExitInfo.REASON_USER_REQUESTED,
+            ApplicationExitInfo.REASON_USER_STOPPED,
+            ApplicationExitInfo.REASON_SIGNALED,
+            // Android kills the app when one of its permissions is revoked, e.g. in the settings.
+            ApplicationExitInfo.REASON_PERMISSION_CHANGE,
+        )
     }
 }

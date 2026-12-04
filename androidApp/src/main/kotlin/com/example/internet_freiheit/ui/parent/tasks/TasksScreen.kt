@@ -95,15 +95,25 @@ fun TasksTab(viewModel: TasksViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val message by viewModel.messages.current.collectAsStateWithLifecycle()
     UiMessageEffect(message, LocalSnackbarHostState.current, viewModel.messages::shown)
-    var draft by remember { mutableStateOf<TaskDraft?>(null) }
-    var pendingDelete by remember { mutableStateOf<ChoreTask?>(null) }
+    var editingTaskId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteTaskId by rememberSaveable { mutableStateOf<Long?>(null) }
+
+    val draft = when (val id = editingTaskId) {
+        null -> null
+        ChoreTask.NEW_ID -> TaskDraft(date = uiState.today)
+        else -> uiState.items.firstOrNull { it.task.id == id }?.task?.let { TaskDraft.from(it, uiState.today) }
+    }
+    val pendingDelete = pendingDeleteTaskId?.let { id ->
+        uiState.items.firstOrNull { it.task.id == id }?.task
+    }
 
     TasksScreen(
         uiState = uiState,
-        onAdd = { draft = TaskDraft(date = uiState.today) },
-        onEdit = { draft = TaskDraft.from(it, uiState.today) },
+        onAdd = { editingTaskId = ChoreTask.NEW_ID },
+        onEdit = { editingTaskId = it.id },
         onSetDone = viewModel::setDoneToday,
-        onDelete = { pendingDelete = it },
+        onDelete = { pendingDeleteTaskId = it.id },
+        onRetry = viewModel::retry,
     )
     draft?.let { current ->
         TaskDialog(
@@ -112,9 +122,9 @@ fun TasksTab(viewModel: TasksViewModel = hiltViewModel()) {
             existingTitles = uiState.items.map { it.task.title },
             onSave = {
                 viewModel.save(it)
-                draft = null
+                editingTaskId = null
             },
-            onDismiss = { draft = null },
+            onDismiss = { editingTaskId = null },
         )
     }
     pendingDelete?.let { task ->
@@ -124,9 +134,9 @@ fun TasksTab(viewModel: TasksViewModel = hiltViewModel()) {
             confirmLabel = stringResource(R.string.action_delete),
             onConfirm = {
                 viewModel.delete(task.id)
-                pendingDelete = null
+                pendingDeleteTaskId = null
             },
-            onDismiss = { pendingDelete = null },
+            onDismiss = { pendingDeleteTaskId = null },
         )
     }
 }
@@ -138,10 +148,22 @@ fun TasksScreen(
     onEdit: (ChoreTask) -> Unit,
     onSetDone: (Long, Boolean) -> Unit,
     onDelete: (ChoreTask) -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         if (uiState.isLoading) {
             CircularProgressIndicator(Modifier.padding(top = 48.dp))
+            return@Box
+        }
+        if (uiState.loadFailed) {
+            Column(Modifier.padding(24.dp)) {
+                Text(
+                    text = stringResource(R.string.tasks_load_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+            }
             return@Box
         }
         LazyColumn(
@@ -248,11 +270,16 @@ private fun TaskDialog(
     var bonusMinutes by rememberSaveable { mutableIntStateOf(initial.bonusMinutes) }
     var isWeekly by rememberSaveable { mutableStateOf(initial.isWeekly) }
     var dateEpochDay by rememberSaveable { mutableLongStateOf(initial.date.toEpochDay()) }
-    var days by remember { mutableStateOf(initial.days) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var dayMask by rememberSaveable {
+        mutableIntStateOf(initial.days.fold(0) { mask, day -> mask or (1 shl day.ordinal) })
+    }
+    val days = remember(dayMask) {
+        DayOfWeek.entries.filter { (dayMask and (1 shl it.ordinal)) != 0 }.toSet()
+    }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var windowStart by rememberSaveable { mutableIntStateOf(initial.window?.startMinuteOfDay ?: NO_MINUTE) }
     var windowEnd by rememberSaveable { mutableIntStateOf(initial.window?.endMinuteOfDay ?: NO_MINUTE) }
-    var showWindowPicker by remember { mutableStateOf(false) }
+    var showWindowPicker by rememberSaveable { mutableStateOf(false) }
     val window = if (windowStart == NO_MINUTE) null else TimeWindow(windowStart, windowEnd)
     val setWindow = { value: TimeWindow? ->
         windowStart = value?.startMinuteOfDay ?: NO_MINUTE
@@ -337,7 +364,7 @@ private fun TaskDialog(
                         DayOfWeek.entries.forEach { day ->
                             FilterChip(
                                 selected = day in days,
-                                onClick = { days = if (day in days) days - day else days + day },
+                                onClick = { dayMask = dayMask xor (1 shl day.ordinal) },
                                 label = { Text(names[day.ordinal]) },
                             )
                         }

@@ -3,10 +3,14 @@ package com.example.internet_freiheit.domain.repository
 import com.example.internet_freiheit.domain.model.QuickMode
 import com.example.internet_freiheit.domain.model.QuickModeState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 interface QuickModeRepository {
     /** Emits the state of every [QuickMode]; modes never saved are reported with their defaults. */
     fun observeStates(): Flow<List<QuickModeState>>
+
+    /** Returns the current state of every [QuickMode]; modes never saved are reported with their defaults. */
+    suspend fun getStates(): List<QuickModeState> = observeStates().first()
 
     suspend fun getState(mode: QuickMode): QuickModeState
 

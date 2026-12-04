@@ -18,20 +18,25 @@ import com.example.internet_freiheit.domain.model.TimeWindow
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-private fun timeWindowOrNull(start: Int?, end: Int?): TimeWindow? =
-    if (start != null && end != null) TimeWindow(start, end) else null
+internal fun timeWindowOrNull(start: Int?, end: Int?): TimeWindow? {
+    if (start == null || end == null) return null
+    if (start !in 0 until TimeWindow.MINUTES_PER_DAY) return null
+    if (end !in 0..TimeWindow.MINUTES_PER_DAY) return null
+    if (start == end) return null
+    return TimeWindow(start, end)
+}
 
 fun AppRuleEntity.toDomain(): AppRule = AppRule(
-    packageName = packageName,
+    packageName = packageName.ifBlank { "?" },
     category = category,
     accessMode = accessMode,
     weekdayWindow = timeWindowOrNull(weekdayStartMinute, weekdayEndMinute),
     weekendWindow = timeWindowOrNull(weekendStartMinute, weekendEndMinute),
-    dailyLimitMinutes = dailyLimitMinutes,
+    dailyLimitMinutes = dailyLimitMinutes?.coerceIn(0, TimeWindow.MINUTES_PER_DAY),
     alwaysAllowed = alwaysAllowed,
     internetBlocked = internetBlocked,
     updatedAtMillis = updatedAtMillis,
-    weekendDailyLimitMinutes = weekendDailyLimitMinutes,
+    weekendDailyLimitMinutes = weekendDailyLimitMinutes?.coerceIn(0, TimeWindow.MINUTES_PER_DAY),
 )
 
 fun AppRule.toEntity(): AppRuleEntity = AppRuleEntity(
@@ -54,11 +59,14 @@ fun QuickModeStateEntity.toDomain(): QuickModeState {
         timerDurationMillis != null &&
         timerConsumedMillis != null &&
         timerAnchorElapsedRealtime != null &&
-        timerAnchorBootCount != null
+        timerAnchorBootCount != null &&
+        timerDurationMillis >= 0L &&
+        timerConsumedMillis >= 0L &&
+        timerAnchorElapsedRealtime >= 0L
     ) {
         MonotonicTimer(
             durationMillis = timerDurationMillis,
-            consumedMillis = timerConsumedMillis,
+            consumedMillis = timerConsumedMillis.coerceAtMost(timerDurationMillis),
             anchorElapsedRealtime = timerAnchorElapsedRealtime,
             anchorBootCount = timerAnchorBootCount,
         )
@@ -99,16 +107,28 @@ fun TamperLogEntryEntity.toDomain(): TamperLogEntry = TamperLogEntry(
     details = details,
 )
 
-fun TaskEntity.toDomain(): ChoreTask = ChoreTask(
-    id = id,
-    title = title,
-    kind = kind,
-    bonusMinutes = bonusMinutes,
-    schedule = onceEpochDay?.let { TaskSchedule.Once(LocalDate.ofEpochDay(it)) }
-        ?: TaskSchedule.Weekly(DayOfWeek.entries.filterTo(HashSet()) { weekdayMask and (1 shl it.ordinal) != 0 }),
-    createdAtMillis = createdAtMillis,
-    window = timeWindowOrNull(windowStartMinute, windowEndMinute)?.takeUnless { it.crossesMidnight },
-)
+fun TaskEntity.toDomain(): ChoreTask {
+    val schedule = onceEpochDay?.let { epochDay ->
+        runCatching { TaskSchedule.Once(LocalDate.ofEpochDay(epochDay)) }.getOrNull()
+    } ?: run {
+        val days = DayOfWeek.entries.filterTo(HashSet()) { weekdayMask and (1 shl it.ordinal) != 0 }
+        if (days.isNotEmpty()) {
+            TaskSchedule.Weekly(days)
+        } else {
+            // Defensive fallback for corrupt rows where neither onceEpochDay nor weekdayMask is set.
+            TaskSchedule.Once(LocalDate.ofEpochDay(0L))
+        }
+    }
+    return ChoreTask(
+        id = id,
+        title = title.ifBlank { "?" },
+        kind = kind,
+        bonusMinutes = bonusMinutes.coerceIn(0, ChoreTask.MAX_BONUS_MINUTES),
+        schedule = schedule,
+        createdAtMillis = createdAtMillis,
+        window = timeWindowOrNull(windowStartMinute, windowEndMinute)?.takeUnless { it.crossesMidnight },
+    )
+}
 
 fun ChoreTask.toEntity(): TaskEntity = TaskEntity(
     id = id,

@@ -78,6 +78,8 @@ data class ChildHomeUiState(
     val isRedeeming: Boolean = false,
     /** Required tasks that lock games, videos and browsers right now. */
     val openRequiredTasks: Int = 0,
+    /** True while an explicit retry of loading the overview is in flight. */
+    val isRetrying: Boolean = false,
 )
 
 /** A PIN prompt shown on top of the child screen. */
@@ -110,6 +112,7 @@ class ChildHomeViewModel @Inject constructor(
     private var pinScope: CoroutineScope? = null
     private val busyTaskIds = MutableStateFlow<Set<Long>>(emptySet())
     private val isRedeeming = MutableStateFlow(false)
+    private val isRetrying = MutableStateFlow(false)
 
     val messages = UiMessageQueue()
 
@@ -128,6 +131,8 @@ class ChildHomeViewModel @Inject constructor(
         } catch (e: Exception) {
             Log.w(TAG, "Loading the overview failed", e)
             null
+        } finally {
+            isRetrying.value = false
         }
     }
 
@@ -175,11 +180,18 @@ class ChildHomeViewModel @Inject constructor(
         )
     }
 
-    val uiState: StateFlow<ChildHomeUiState> = combine(content, busyTaskIds, isRedeeming) { state, busy, redeeming ->
-        state.copy(busyTaskIds = busy, isRedeeming = redeeming)
+    val uiState: StateFlow<ChildHomeUiState> = combine(
+        content,
+        busyTaskIds,
+        isRedeeming,
+        isRetrying,
+    ) { state, busy, redeeming, retrying ->
+        state.copy(busyTaskIds = busy, isRedeeming = redeeming, isRetrying = retrying)
     }.stateIn(viewModelScope, WhileUiSubscribed, ChildHomeUiState())
 
     fun retry() {
+        if (isRetrying.value) return
+        isRetrying.value = true
         refreshRequests.value++
     }
 

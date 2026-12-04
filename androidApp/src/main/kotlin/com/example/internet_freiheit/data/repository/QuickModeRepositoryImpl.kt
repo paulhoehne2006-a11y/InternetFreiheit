@@ -1,6 +1,7 @@
 package com.example.internet_freiheit.data.repository
 
 import com.example.internet_freiheit.data.local.db.dao.QuickModeStateDao
+import com.example.internet_freiheit.data.local.db.entity.QuickModeStateEntity
 import com.example.internet_freiheit.data.local.db.toDomain
 import com.example.internet_freiheit.data.local.db.toEntity
 import com.example.internet_freiheit.domain.model.QuickMode
@@ -25,10 +26,15 @@ class QuickModeRepositoryImpl @Inject constructor(
     private val updateMutex = Mutex()
 
     override fun observeStates(): Flow<List<QuickModeState>> =
-        dao.observeAll().map { entities ->
-            val stored = entities.associate { it.mode to it.toDomain() }
-            QuickMode.entries.map { mode -> stored[mode] ?: QuickModeState.default(mode) }
-        }.distinctUntilChanged()
+        dao.observeAll().map(::toFullStateList).distinctUntilChanged()
+
+    override suspend fun getStates(): List<QuickModeState> =
+        toFullStateList(dao.getAll())
+
+    private fun toFullStateList(entities: List<QuickModeStateEntity>): List<QuickModeState> {
+        val stored = entities.associate { it.mode to it.toDomain() }
+        return QuickMode.entries.map { mode -> stored[mode] ?: QuickModeState.default(mode) }
+    }
 
     override suspend fun getState(mode: QuickMode): QuickModeState =
         dao.get(mode)?.toDomain() ?: QuickModeState.default(mode)

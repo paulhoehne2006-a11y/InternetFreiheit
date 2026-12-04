@@ -122,6 +122,9 @@
     <string name="apps_filter_limited">Eingeschränkt</string>
     <string name="apps_filter_free">Frei</string>
     <string name="apps_load_failed">Die Apps konnten nicht geladen werden.</string>
+    <string name="tasks_load_failed">Die Aufgaben konnten nicht geladen werden.</string>
+    <string name="dashboard_load_failed">Die Nutzungsdaten konnten nicht geladen werden.</string>
+    <string name="app_detail_load_failed">Die App-Regeln konnten nicht geladen werden.</string>
     <string name="apps_filter_system">System</string>
     <string name="apps_empty">Keine passenden Apps gefunden.</string>
     <string name="app_status_essential">Immer verfügbar</string>
@@ -257,7 +260,7 @@
     <string name="lock_warning_reason_break">Dann ist eine Bildschirmpause dran.</string>
     <string name="lock_warning_reason_other">Speichere, was du gerade machst.</string>
     <string name="protection_break_title">Bildschirmpausen</string>
-    <string name="protection_break_body">Nach 45 Minuten am Stück sind Spiele, Videos, Social Media und Browser 10 Minuten pausiert. Ist der Bildschirm 5 Minuten aus, beginnt die Zeit neu.</string>
+    <string name="protection_break_body">Nach %1$d Minuten am Stück sind Spiele, Videos, Social Media und Browser %2$d Minuten pausiert. Ist der Bildschirm 5 Minuten aus, beginnt die Zeit neu.</string>
     <string name="block_title_break">Bildschirmpause</string>
     <string name="block_title_break_until">Bildschirmpause bis %1$s Uhr</string>
     <string name="block_body_break">Du warst lange am Stück am Handy. Mach kurz etwas anderes – danach geht es weiter.</string>
@@ -312,6 +315,8 @@
     <string name="child_parent_area">Eltern</string>
     <string name="child_free_title">Alles frei</string>
     <string name="child_free_body">Gerade gelten keine besonderen Sperren.</string>
+    <string name="child_no_mode_title">Kein Modus aktiv</string>
+    <string name="child_no_mode_body">Einzelne Apps sind gerade gesperrt. Welche, siehst du unten.</string>
     <string name="child_section_time">Deine Zeit heute</string>
     <string name="child_section_blocked">Gerade gesperrt</string>
     <string name="child_no_limits">Heute gibt es keine Zeitlimits.</string>
@@ -664,4 +669,30 @@ Schlüssel: %2$s</string>
     <string name="tamper_log_filter_all">Alle</string>
     <string name="tamper_log_filter_incidents">Nur Vorfälle</string>
     <string name="tamper_log_no_incidents">Keine Vorfälle protokolliert.</string>
+
+    <!-- Block screen polish -->
+    <string name="block_reward_redeemed">+%1$d Min. eingelöst</string>
+    <string name="block_this_app">diese App</string>
+
+    <!-- Weekly report task ratio -->
+    <string name="weekly_report_tasks_ratio">%1$d / %2$d</string>
+
+    <!-- Configurable screen breaks & category budget feedback -->
+    <string name="protection_break_use_label">Nutzungszeit</string>
+    <string name="protection_break_duration_label">Pausendauer</string>
+    <string name="protection_break_policy_saved">Bildschirmpause gespeichert: nach %1$d Min. für %2$d Min.</string>
+    <string name="protection_category_budget_saved">Tagesbudget gespeichert (%1$d Min.).</string>
+    <string name="protection_category_budget_cleared">Tagesbudget entfernt.</string>
+
+    <!-- Remote control copy & custom HTTPS server -->
+    <string name="remote_copy">Kopieren</string>
+    <string name="remote_copied">Kopiert</string>
+    <string name="remote_custom_server_toggle">Eigener ntfy-Server (https://…)</string>
+    <string name="remote_server_url_label">Server-Adresse</string>
+    <string name="remote_server_url_hint">Nur verschlüsselte https://-Adressen ohne Zugangsdaten.</string>
+    <string name="remote_server_url_invalid">Bitte eine gültige https://-Adresse eingeben.</string>
+    <string name="remote_server_url_saved">Server-Adresse gespeichert.</string>
+    <string name="remote_server_change_title">Server wechseln?</string>
+    <string name="remote_server_change_confirm">Der Kurzbefehl auf dem iPhone nutzt noch den alten Server. Danach musst du ihn mit der neuen Adresse neu einrichten.</string>
+    <string name="remote_server_reset">Standard (ntfy.sh)</string>
 </resources>

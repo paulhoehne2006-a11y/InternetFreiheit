@@ -107,15 +107,19 @@ class BlockOverlayManager @Inject constructor(
     init {
         scope.launch {
             screenState.interactive.collect { interactive ->
-                if (interactive) return@collect
-                // Never cover the lock screen and do no work while the screen is off.
-                evaluationJob?.cancel()
-                hide()
+                if (!interactive) {
+                    // Never cover the lock screen and do no work while the screen is off.
+                    evaluationJob?.cancel()
+                    hide()
+                } else if (!screenState.isKeyguardLocked()) {
+                    // Without a lock screen (e.g. "None"), ACTION_USER_PRESENT does not fire.
+                    recheckAfterUnlock()
+                }
             }
         }
         scope.launch {
             // The overlay was removed while the screen was off; re-check as soon as the device is unlocked.
-            screenState.userPresent.collect { foregroundPackage?.let(::handleForeground) }
+            screenState.userPresent.collect { recheckAfterUnlock() }
         }
         scope.launch {
             // Keeps the redeem offer on the lock screen in step with the account.
@@ -222,7 +226,14 @@ class BlockOverlayManager @Inject constructor(
         }
     }
 
-    private fun recheckBlockedMultiWindow() {
+    private fun recheckAfterUnlock() {
+        foregroundPackage?.let(::handleForeground)
+        if (blockedMultiWindowPackages.isNotEmpty() && screenState.interactive.value) {
+            recheckBlockedMultiWindow()
+        }
+    }
+
+    private fun recheckBlockedMultiWindow(redeemedTarget: Pair<String, Int>? = null) {
         blockedMultiWindowPackages.toList().forEach { pkg ->
             scope.launch {
                 val result = try {
@@ -235,7 +246,8 @@ class BlockOverlayManager @Inject constructor(
                 }
                 if (!screenState.interactive.value) return@launch
                 if (result.decision is AccessDecision.Blocked) {
-                    if (pkg in blockedMultiWindowPackages) showBlocked(result)
+                    val confirmedMinutes = if (pkg == redeemedTarget?.first) redeemedTarget.second else null
+                    if (pkg in blockedMultiWindowPackages) showBlocked(result, redeemSucceededMinutes = confirmedMinutes)
                 } else {
                     recentBlocks.remove(pkg)
                     if (blockedMultiWindowPackages.remove(pkg)) hideStaleMultiWindowOverlay()
@@ -247,6 +259,9 @@ class BlockOverlayManager @Inject constructor(
     private fun handleForeground(packageName: String) {
         // Same app still in front and already scheduled: the running evaluation covers it.
         if (packageName == foregroundPackage && evaluationJob?.isActive == true) return
+        if (packageName != foregroundPackage) {
+            lockWarning.cancel()
+        }
         foregroundPackage = packageName
         if (packageName == context.packageName) {
             // The parent area may change rules; never cover our own (PIN protected) screens.
@@ -266,9 +281,10 @@ class BlockOverlayManager @Inject constructor(
     }
 
     /** Evaluates [packageName] now and again whenever its decision can change, while it stays in front. */
-    private fun evaluate(packageName: String) {
+    private fun evaluate(packageName: String, redeemedMinutes: Int? = null) {
         evaluationJob?.cancel()
         evaluationJob = scope.launch {
+            var pendingRedeemMinutes = redeemedMinutes
             while (foregroundPackage == packageName && screenState.interactive.value) {
                 val result = try {
                     evaluateAppAccess(packageName)
@@ -281,10 +297,12 @@ class BlockOverlayManager @Inject constructor(
                     continue
                 }
                 if (foregroundPackage != packageName || !screenState.interactive.value) return@launch
+                val confirmedRedeemMinutes = pendingRedeemMinutes
+                pendingRedeemMinutes = null
                 var next = result.recheckInMillis
                 if (result.decision is AccessDecision.Blocked) {
                     lockWarning.cancel()
-                    showBlocked(result)
+                    showBlocked(result, redeemSucceededMinutes = confirmedRedeemMinutes)
                 } else {
                     recentBlocks.remove(packageName)
                     if (state.value?.target == BlockTarget.App(packageName)) hide()
@@ -313,10 +331,23 @@ class BlockOverlayManager @Inject constructor(
         lockWarning.warn(result.app?.label ?: result.packageName, minutes, upcoming.reason, timeoutMillis = inMillis)
     }
 
-    private fun showBlocked(result: AppAccessResult) {
+    private fun showBlocked(result: AppAccessResult, redeemSucceededMinutes: Int? = null) {
         val reason = (result.decision as? AccessDecision.Blocked)?.reason ?: return
         recentBlocks.markBlocked(result.packageName, clock.elapsedRealtime())
         val target = BlockTarget.App(result.packageName)
+        val current = state.value
+        val reasonChanged = current != null && current.target == target && current.reason != reason
+        val nextRedeemSucceeded = when {
+            redeemSucceededMinutes != null ->
+                if (current == null || current.target != target || current.stage == BlockStage.MESSAGE) {
+                    redeemSucceededMinutes
+                } else {
+                    null
+                }
+            reasonChanged -> null
+            current?.target == target -> current.redeemSucceededMinutes
+            else -> null
+        }
         val withDetails: (BlockOverlayState) -> BlockOverlayState = {
             it.copy(
                 appLabel = result.app?.label ?: result.packageName,
@@ -324,9 +355,9 @@ class BlockOverlayManager @Inject constructor(
                 endTimeText = endTimeText(reason),
                 releaseAvailable = releasePinConfigured.value,
                 rewardBalanceMinutes = rewardBalance.value,
+                redeemSucceededMinutes = nextRedeemSucceeded,
             )
         }
-        val current = state.value
         if (current?.target == target) {
             state.value = withDetails(current)
             ensureWindow()
@@ -435,12 +466,17 @@ class BlockOverlayManager @Inject constructor(
         disposePin()
         val newScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + errorHandler)
         pinScope = newScope
-        state.value = current.copy(stage = BlockStage.PIN, pinController = pinControllerFactory.create(newScope))
+        state.value = current.copy(
+            stage = BlockStage.PIN,
+            pinController = pinControllerFactory.create(newScope),
+            redeemFailed = false,
+            redeemSucceededMinutes = null,
+        )
     }
 
     override fun cancelParentPin() {
         disposePin()
-        state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null) }
+        state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null, redeemSucceededMinutes = null) }
     }
 
     override fun onParentAuthenticated() {
@@ -452,7 +488,11 @@ class BlockOverlayManager @Inject constructor(
                 session.grantSettingsAccess(SETTINGS_ACCESS_MILLIS)
                 hide(keepParentSession = true)
             }
-            is BlockTarget.App -> state.value = current.copy(stage = BlockStage.PARENT_OPTIONS, pinController = null)
+            is BlockTarget.App -> state.value = current.copy(
+                stage = BlockStage.PARENT_OPTIONS,
+                pinController = null,
+                redeemSucceededMinutes = null,
+            )
         }
     }
 
@@ -480,14 +520,19 @@ class BlockOverlayManager @Inject constructor(
 
     override fun cancelParentOptions() {
         session.lock()
-        state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null) }
+        state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null, redeemSucceededMinutes = null) }
     }
 
     override fun requestSpecialAllowance() {
         val current = state.value ?: return
         if (current.target !is BlockTarget.App || !releasePinConfigured.value) return
         disposePin()
-        state.value = current.copy(stage = BlockStage.RELEASE_DURATION, pinController = null)
+        state.value = current.copy(
+            stage = BlockStage.RELEASE_DURATION,
+            pinController = null,
+            redeemFailed = false,
+            redeemSucceededMinutes = null,
+        )
     }
 
     override fun chooseSpecialAllowanceDuration(durationMillis: Long) {
@@ -496,7 +541,11 @@ class BlockOverlayManager @Inject constructor(
         val newScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + errorHandler)
         pinScope = newScope
         val controller = pinControllerFactory.createRelease(newScope) { pin -> redeemSpecialAllowance(pin, durationMillis) }
-        state.value = current.copy(stage = BlockStage.RELEASE_PIN, pinController = controller)
+        state.value = current.copy(
+            stage = BlockStage.RELEASE_PIN,
+            pinController = controller,
+            redeemSucceededMinutes = null,
+        )
     }
 
     override fun onSpecialAllowanceGranted() {
@@ -510,7 +559,7 @@ class BlockOverlayManager @Inject constructor(
 
     override fun cancelSpecialAllowance() {
         disposePin()
-        state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null) }
+        state.update { it?.copy(stage = BlockStage.MESSAGE, pinController = null, redeemSucceededMinutes = null) }
     }
 
     override fun openChildHome() {
@@ -528,7 +577,7 @@ class BlockOverlayManager @Inject constructor(
         val current = state.value ?: return
         val target = current.target as? BlockTarget.App ?: return
         if (current.isRedeeming) return
-        state.value = current.copy(isRedeeming = true, redeemFailed = false)
+        state.value = current.copy(isRedeeming = true, redeemFailed = false, redeemSucceededMinutes = null)
         scope.launch {
             val redeemed = try {
                 redeemRewardMinutes(minutes)
@@ -538,15 +587,33 @@ class BlockOverlayManager @Inject constructor(
                 Log.w(TAG, "Redeeming failed", e)
                 false
             }
-            state.update { if (it?.target == target) it.copy(isRedeeming = false, redeemFailed = !redeemed) else it }
-            if (redeemed) {
-                recentBlocks.remove(target.packageName)
-                // The raised limit may open the app right away.
-                if (foregroundPackage == target.packageName) {
-                    evaluate(target.packageName)
-                } else if (target.packageName in blockedMultiWindowPackages) {
-                    recheckBlockedMultiWindow()
+            if (!redeemed) {
+                state.update {
+                    if (it?.target == target) {
+                        it.copy(isRedeeming = false, redeemFailed = true, redeemSucceededMinutes = null)
+                    } else {
+                        it
+                    }
                 }
+                return@launch
+            }
+            state.update {
+                if (it?.target == target) {
+                    it.copy(
+                        isRedeeming = false,
+                        redeemFailed = false,
+                        redeemSucceededMinutes = if (it.stage == BlockStage.MESSAGE) minutes else null,
+                    )
+                } else {
+                    it
+                }
+            }
+            recentBlocks.remove(target.packageName)
+            // The raised limit may open the app right away; otherwise keep the confirmation on the updated overlay.
+            if (foregroundPackage == target.packageName) {
+                evaluate(target.packageName, redeemedMinutes = minutes)
+            } else if (target.packageName in blockedMultiWindowPackages) {
+                recheckBlockedMultiWindow(redeemedTarget = target.packageName to minutes)
             }
         }
     }

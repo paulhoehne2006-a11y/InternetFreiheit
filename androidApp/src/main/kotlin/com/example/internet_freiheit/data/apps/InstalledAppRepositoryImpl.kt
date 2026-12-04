@@ -17,6 +17,8 @@ import android.provider.MediaStore
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
+import android.util.LruCache
+import com.example.internet_freiheit.di.IoDispatcher
 import com.example.internet_freiheit.domain.model.AppCategory
 import com.example.internet_freiheit.domain.model.InstalledApp
 import com.example.internet_freiheit.domain.repository.InstalledAppRepository
@@ -24,11 +26,10 @@ import com.example.internet_freiheit.domain.time.ClockSource
 import com.example.internet_freiheit.service.InternetBlockerVpnService
 import com.example.internet_freiheit.ui.components.AppIconCache
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,6 +38,7 @@ import javax.inject.Singleton
 class InstalledAppRepositoryImpl @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val clock: ClockSource,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : InstalledAppRepository {
 
     private val packageManager: PackageManager = context.packageManager
@@ -45,13 +47,13 @@ class InstalledAppRepositoryImpl @Inject constructor(
 
     @Volatile
     private var snapshot: Snapshot? = null
-    private val singleAppCache = ConcurrentHashMap<String, CachedApp>()
+    private val singleAppCache = LruCache<String, CachedApp>(SINGLE_APP_CACHE_MAX_SIZE)
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             invalidationVersion.incrementAndGet()
             snapshot = null
-            singleAppCache.clear()
+            singleAppCache.evictAll()
             AppIconCache.clear()
             InternetBlockerVpnService.reconcile(context)
         }
@@ -74,6 +76,7 @@ class InstalledAppRepositoryImpl @Inject constructor(
         val roles: DeviceRoles,
         val launchablePackages: Set<String>,
         val apps: List<InstalledApp>,
+        val appsByPackage: Map<String, InstalledApp>,
     )
 
     private class CachedApp(val app: InstalledApp?, val createdAt: Long)
@@ -93,13 +96,13 @@ class InstalledAppRepositoryImpl @Inject constructor(
 
     override suspend fun getApp(packageName: String): InstalledApp? {
         val now = clock.elapsedRealtime()
-        singleAppCache[packageName]?.takeIf { now - it.createdAt < CACHE_TTL_MILLIS }?.let { return it.app }
+        singleAppCache.get(packageName)?.takeIf { now - it.createdAt < CACHE_TTL_MILLIS }?.let { return it.app }
         val version = invalidationVersion.get()
         val snap = currentSnapshot(forceRefresh = false)
-        val app = snap.apps.firstOrNull { it.packageName == packageName }
-            ?: withContext(Dispatchers.IO) { loadSingle(packageName, snap) }
+        val app = snap.appsByPackage[packageName]
+            ?: withContext(ioDispatcher) { loadSingle(packageName, snap) }
         if (invalidationVersion.get() == version) {
-            singleAppCache[packageName] = CachedApp(app, now)
+            singleAppCache.put(packageName, CachedApp(app, now))
         }
         return app
     }
@@ -111,10 +114,10 @@ class InstalledAppRepositoryImpl @Inject constructor(
         if (!forceRefresh && cached != null && cached.version == version && now - cached.createdAt < CACHE_TTL_MILLIS) {
             return cached
         }
-        withContext(Dispatchers.IO) { loadSnapshot(now, version) }.also {
+        withContext(ioDispatcher) { loadSnapshot(now, version) }.also {
             if (invalidationVersion.get() == version) {
                 snapshot = it
-                singleAppCache.clear()
+                singleAppCache.evictAll()
             }
         }
     }
@@ -122,13 +125,19 @@ class InstalledAppRepositoryImpl @Inject constructor(
     private fun loadSnapshot(now: Long, version: Long): Snapshot {
         val roles = loadRoles()
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val launchable = queryActivities(launcherIntent)
-            .mapTo(mutableSetOf()) { it.activityInfo.packageName }
-            .apply { remove(context.packageName) }
-        val apps = launchable.mapNotNull { pkg ->
-            applicationInfo(pkg)?.let { toInstalledApp(it, roles) }
-        }.sortedBy { it.label.lowercase() }
-        return Snapshot(now, version, roles, launchable, apps)
+        val infoByPackage = LinkedHashMap<String, ApplicationInfo>()
+        for (resolved in queryActivities(launcherIntent)) {
+            val activityInfo = resolved.activityInfo ?: continue
+            val pkg = activityInfo.packageName ?: continue
+            if (pkg == context.packageName || pkg in infoByPackage) continue
+            val appInfo = activityInfo.applicationInfo ?: applicationInfo(pkg) ?: continue
+            infoByPackage[pkg] = appInfo
+        }
+        val apps = infoByPackage.values
+            .map { toInstalledApp(it, roles) }
+            .sortedBy { it.label.lowercase() }
+        val appsByPackage = apps.associateBy { it.packageName }
+        return Snapshot(now, version, roles, infoByPackage.keys, apps, appsByPackage)
     }
 
     private fun loadSingle(packageName: String, snap: Snapshot): InstalledApp? {
@@ -286,6 +295,7 @@ class InstalledAppRepositoryImpl @Inject constructor(
 
     private companion object {
         const val CACHE_TTL_MILLIS = 5 * 60 * 1_000L
+        const val SINGLE_APP_CACHE_MAX_SIZE = 128
 
         val SYSTEM_ESSENTIALS = setOf(
             "android",

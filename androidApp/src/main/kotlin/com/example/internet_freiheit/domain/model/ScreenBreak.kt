@@ -7,6 +7,13 @@ data class BreakState(
     /** Time until the next break starts; null while breaks are off or one is running. */
     val untilBreakMillis: Long?,
 ) {
+    init {
+        require(breakRemainingMillis >= 0L) { "breakRemainingMillis must be >= 0: $breakRemainingMillis" }
+        require(untilBreakMillis == null || untilBreakMillis >= 0L) {
+            "untilBreakMillis must be >= 0: $untilBreakMillis"
+        }
+    }
+
     val isOnBreak: Boolean
         get() = breakRemainingMillis > 0L
 
@@ -27,8 +34,9 @@ data class BreakSnapshot(
 data class RestoredSession(val sessionStartElapsed: Long?, val screenOffElapsed: Long?)
 
 /**
- * Screen breaks: after [USE_MILLIS] of continuous screen time, distracting apps pause for
- * [BREAK_MILLIS]. The screen being off for [RESET_OFF_MILLIS] or longer starts a new session.
+ * Screen breaks: after [USE_MILLIS] (or a parent-configured duration) of continuous screen time,
+ * distracting apps pause for [BREAK_MILLIS] (or the configured break duration). The screen being
+ * off for [RESET_OFF_MILLIS] or longer starts a new session.
  */
 object BreakPolicy {
     const val USE_MILLIS = 45 * 60_000L
@@ -40,7 +48,16 @@ object BreakPolicy {
      * the same boot they are taken over as they are; after a reboot they are carried over by the wall
      * clock, so switching the phone off and on does not start a new session.
      */
-    fun restore(snapshot: BreakSnapshot, bootCount: Int, nowElapsed: Long, nowWall: Long): RestoredSession {
+    fun restore(
+        snapshot: BreakSnapshot,
+        bootCount: Int,
+        nowElapsed: Long,
+        nowWall: Long,
+        useMillis: Long = USE_MILLIS,
+        breakMillis: Long = BREAK_MILLIS,
+    ): RestoredSession {
+        require(useMillis > 0L) { "useMillis must be > 0: $useMillis" }
+        require(breakMillis > 0L) { "breakMillis must be > 0: $breakMillis" }
         // An unknown boot count (-1) cannot tell boots apart, so only the wall clock is trusted then.
         if (bootCount >= 0 && snapshot.bootCount == bootCount) return RestoredSession(snapshot.sessionStartElapsed, snapshot.screenOffElapsed)
         val startWall = snapshot.sessionStartWall ?: return RestoredSession(null, null)
@@ -54,13 +71,21 @@ object BreakPolicy {
     }
 
     /** Repeats use and break phases from [sessionStartElapsed] on. */
-    fun state(sessionStartElapsed: Long?, nowElapsed: Long): BreakState {
+    fun state(
+        sessionStartElapsed: Long?,
+        nowElapsed: Long,
+        useMillis: Long = USE_MILLIS,
+        breakMillis: Long = BREAK_MILLIS,
+    ): BreakState {
+        require(useMillis > 0L) { "useMillis must be > 0: $useMillis" }
+        require(breakMillis > 0L) { "breakMillis must be > 0: $breakMillis" }
         if (sessionStartElapsed == null || nowElapsed < sessionStartElapsed) return BreakState.NONE
-        val phase = (nowElapsed - sessionStartElapsed) % (USE_MILLIS + BREAK_MILLIS)
-        return if (phase >= USE_MILLIS) {
-            BreakState(breakRemainingMillis = USE_MILLIS + BREAK_MILLIS - phase, untilBreakMillis = null)
+        val cycleMillis = useMillis + breakMillis
+        val phase = (nowElapsed - sessionStartElapsed) % cycleMillis
+        return if (phase >= useMillis) {
+            BreakState(breakRemainingMillis = cycleMillis - phase, untilBreakMillis = null)
         } else {
-            BreakState(breakRemainingMillis = 0L, untilBreakMillis = USE_MILLIS - phase)
+            BreakState(breakRemainingMillis = 0L, untilBreakMillis = useMillis - phase)
         }
     }
 
@@ -68,12 +93,20 @@ object BreakPolicy {
      * Whether turning the screen back on at [nowElapsed] after it was off since [screenOffElapsed]
      * starts a new session. If a forced break was already running at [screenOffElapsed], the screen
      * must stay off at least until that break ends (never shorter than [RESET_OFF_MILLIS]), so a
-     * 5-minute screen-off cannot cut short a 10-minute forced break.
+     * 5-minute screen-off cannot cut short a longer forced break.
      */
-    fun shouldResetSession(sessionStartElapsed: Long?, screenOffElapsed: Long?, nowElapsed: Long): Boolean {
+    fun shouldResetSession(
+        sessionStartElapsed: Long?,
+        screenOffElapsed: Long?,
+        nowElapsed: Long,
+        useMillis: Long = USE_MILLIS,
+        breakMillis: Long = BREAK_MILLIS,
+    ): Boolean {
+        require(useMillis > 0L) { "useMillis must be > 0: $useMillis" }
+        require(breakMillis > 0L) { "breakMillis must be > 0: $breakMillis" }
         if (sessionStartElapsed == null) return true
         if (screenOffElapsed == null) return false
-        val stateAtOff = state(sessionStartElapsed, screenOffElapsed)
+        val stateAtOff = state(sessionStartElapsed, screenOffElapsed, useMillis = useMillis, breakMillis = breakMillis)
         val requiredOffMillis = if (stateAtOff.isOnBreak) {
             maxOf(RESET_OFF_MILLIS, stateAtOff.breakRemainingMillis)
         } else {
