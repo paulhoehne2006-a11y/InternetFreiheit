@@ -126,8 +126,8 @@ class RemoteControlClient @Inject constructor(
     }
 
     private suspend fun stream(config: RemoteConfig, network: Network, onConnected: () -> Unit) = withContext(Dispatchers.IO) {
-        val since = repository.lastMessageId()?.let { "?since=" + URLEncoder.encode(it, Charsets.UTF_8.name()) }.orEmpty()
-        val url = URL("${config.publishUrl}/json$since")
+        val sinceParam = repository.lastMessageId() ?: INITIAL_SINCE
+        val url = URL("${config.publishUrl}/json?since=${URLEncoder.encode(sinceParam, Charsets.UTF_8.name())}")
         val connection = network.openConnection(url) as HttpURLConnection
         // Blocking reads do not react to cancellation; dispatch disconnect on IO so cancelling
         // from the main thread (e.g. GuardForegroundService.onDestroy) never touches the network there.
@@ -304,6 +304,7 @@ class RemoteControlClient @Inject constructor(
         const val CHANNEL_ID = "remote"
         const val NOTIFICATION_ID = 1003
         const val MAX_LINE_BYTES = 16 * 1024
+        const val INITIAL_SINCE = "15m"
         const val CONNECT_TIMEOUT_MILLIS = 15_000
         const val READ_TIMEOUT_MILLIS = 100_000
         const val MIN_BACKOFF_MILLIS = 5_000L
