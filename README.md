@@ -1,86 +1,105 @@
-# InternetFreiheit (`v1.2.0`)
+# InternetFreiheit
 
-Android-Jugendschutz-App: Eltern legen fest, welche Apps wann und wie lange genutzt werden dürfen.
-Das Kind sieht jederzeit, was gerade gilt und wie es selbst mehr Zeit bekommt (Aufgaben, Belohnungen).
+[![Android CI](https://github.com/paulhoehne2006-a11y/InternetFreiheit/actions/workflows/ci.yml/badge.svg)](https://github.com/paulhoehne2006-a11y/InternetFreiheit/actions/workflows/ci.yml)
+
+Jugendschutz-App für Android. Eltern legen fest, welche Apps wann und wie lange laufen dürfen, und können einzelnen Apps das Internet abdrehen. Das Kind sieht jederzeit, was gerade gilt und wie es sich selbst mehr Zeit verdienen kann.
+
+Alles läuft lokal auf dem Gerät. Es gibt kein Konto, keine Cloud und kein Tracking.
+
+<p>
+  <img src="docs/screenshots/child_home.png" width="260" alt="Ansicht für das Kind: verbleibende Zeit und gesperrte Apps" />
+  &nbsp;
+  <img src="docs/screenshots/parent_pin.png" width="260" alt="Eltern-Bereich mit PIN-Abfrage" />
+</p>
 
 ## Funktionen
 
+**Regeln**
 - **App-Regeln:** sperren, Zeitfenster (werktags/Wochenende, auch über Mitternacht), Tageslimits, „immer erlaubt“.
-- **Kategorie-Tagesbudgets:** gemeinsame Tageslimits für ganze Kategorien (z. B. Spiele, Videos, Social Media), auf die auch eingelöste Bonus-Minuten angerechnet werden.
-- **Ferienmodus:** nutzt an Wochentagen automatisch die Wochenend-Regeln (Wochenend-Zeitfenster und -Tageslimits).
-- **Schnell-Modi:** Lern-Modus, Schlafenszeit (mit Zeitplan, „Heute beenden“), Sofort-Sperre. Laufende Modi lassen sich um +15/+30 Min verlängern.
-- **Aufgaben und Belohnungen:** Pflicht-Aufgaben sperren Spiele, Videos, Social Media und Browser, bis die Eltern sie bestätigen. Bonus-Aufgaben füllen ein Guthaben, das das Kind selbst einlösen kann, auch direkt auf dem Sperrbildschirm.
-- **Bildschirmpausen:** Konfigurierbare Nutzungs- und Pausendauern (Standard: 45 Minuten am Stück, danach 10 Minuten Pause; einstellbar 15–180 Min. Nutzung und 5–60 Min. Pause). Gilt auch über einen Neustart hinweg.
+- **Kategorie-Budgets:** gemeinsame Tageslimits für ganze Kategorien wie Spiele, Videos oder Social Media. Eingelöste Bonus-Minuten werden angerechnet.
+- **Ferienmodus:** nutzt an Wochentagen die Wochenend-Regeln.
+- **Bildschirmpausen:** standardmäßig 45 Minuten am Stück, dann 10 Minuten Pause (einstellbar: 15–180 Min. Nutzung, 5–60 Min. Pause). Gilt auch nach einem Neustart.
 - **Internet-Sperre:** Ein lokaler VPN schneidet einzelne Apps oder alle vom Netz ab. Es wird kein Datenverkehr nach außen umgeleitet.
-- **Sonderfreigabe:** Das Kind bekommt mit Freigabe-PIN oder Authenticator-Code 15/30/60 Minuten Extra-Zeit.
-- **Fernsteuerung vom iPhone:** Freigeben, Sperren und Lernzeit per Kurzbefehl über `ntfy.sh` oder einen optionalen eigenen `https://`-`ntfy`-Server, signiert mit einem geheimen Schlüssel.
-- **Protokoll und Wochenbericht:** Manipulationsversuche, Neustarts, Zeitänderungen, Freigaben.
 
-### Vorrang der Regeln
+**Für den Alltag**
+- **Schnell-Modi:** Lern-Modus, Schlafenszeit (mit Zeitplan und „Heute beenden“), Sofort-Sperre. Laufende Modi lassen sich um 15 oder 30 Minuten verlängern.
+- **Aufgaben und Belohnungen:** Pflicht-Aufgaben sperren Spiele, Videos, Social Media und Browser, bis die Eltern sie bestätigen. Bonus-Aufgaben füllen ein Guthaben, das das Kind selbst einlösen kann, auch direkt auf dem Sperrbildschirm.
+- **Sonderfreigabe:** 15, 30 oder 60 Minuten Extra-Zeit per Freigabe-PIN oder Authenticator-Code.
+- **Fernsteuerung vom iPhone:** Freigeben, Sperren und Lernzeit per Kurzbefehl über [ntfy](https://ntfy.sh) oder einen eigenen `ntfy`-Server (nur `https://`). Jeder Befehl ist mit einem geheimen Schlüssel signiert.
+- **Protokoll und Wochenbericht:** Manipulationsversuche, Neustarts, Zeitänderungen und Freigaben.
 
-Eine Sperre schlägt jede Freigabe: Sofort-Sperre und gesperrte Apps bleiben auch während einer Sonderfreigabe gesperrt.
-Eine Sonderfreigabe hebt nur zeitliche Regeln auf (Zeitfenster, App- und Kategorie-Limits, Pausen, Lern- und Schlafenszeit).
-Internet-Sperren bleiben ebenfalls bestehen.
-Die vollständige Reihenfolge steht in `AccessPolicyEngine`.
+### Welche Regel gewinnt
+
+Eine Sperre schlägt jede Freigabe. Sofort-Sperre, gesperrte Apps und Internet-Sperren bleiben auch während einer Sonderfreigabe bestehen. Eine Sonderfreigabe hebt nur zeitliche Regeln auf: Zeitfenster, App- und Kategorie-Limits, Pausen, Lern- und Schlafenszeit. Die vollständige Reihenfolge steht in `AccessPolicyEngine`.
 
 ### Schutz gegen Umgehung
 
-- Geschützte Systemeinstellungen (Bedienungshilfen, VPN, Geräteadministratoren, Datum/Uhrzeit, Sprache, Mehrbenutzer/Gast, Entwickleroptionen, Gerätewartung, App-Info der App) werden überdeckt.
-- Wird die Uhrzeit bei ausgeschalteter automatischer Zeit von Hand verstellt, sind Apps gesperrt, bis die Eltern bestätigen. Das gilt auch beim Verstellen in kleinen Schritten.
-  - Eine von Hand geänderte Zeitzone sperrt ebenfalls.
-  - Eine automatische Zeitzonenänderung, etwa im Urlaub, wird nur protokolliert.
+- Geschützte Systemeinstellungen werden überdeckt: Bedienungshilfen, VPN, Geräteadministratoren, Datum und Uhrzeit, Sprache, Mehrbenutzer/Gast, Entwickleroptionen, Gerätewartung und die App-Info der App selbst.
+- Wird die Uhrzeit von Hand verstellt (auch in kleinen Schritten) oder die Zeitzone von Hand geändert, sind Apps gesperrt, bis die Eltern bestätigen. Eine automatische Zeitzonenänderung, etwa im Urlaub, wird nur protokolliert.
 - Wird der VPN getrennt, startet er innerhalb einer Minute neu.
-- Ohne Bedienungshilfe übernimmt ein Notbetrieb über Nutzungsdaten und Overlay.
+- Ist die Bedienungshilfe aus, übernimmt ein Notbetrieb über Nutzungsdaten und Overlay.
 - Eltern-PIN:
-  - Die Wartezeit nach Fehlversuchen steigt (30 s, 2, 10, 30 min) und bleibt auch über einen Neustart bestehen.
-  - Nach 15 Fehlversuchen in Folge ist die PIN gesperrt. Dann hilft nur noch der 8-stellige Notfall-Code.
-  - Neue PINs dürfen nicht trivial sein (1111, 1234 …); die Freigabe-PIN muss sich von der Eltern-PIN unterscheiden.
-- **Grenzen:** Abgesicherter Modus, Werksreset und Beenden per ADB kann eine App ohne Geräteeigentümer-Rechte nicht verhindern. Lücken im Schutz erscheinen danach im Protokoll.
+  - Nach Fehlversuchen steigt die Wartezeit (30 s, 2, 10, 30 min), auch über einen Neustart hinweg.
+  - Nach 15 Fehlversuchen in Folge ist die PIN gesperrt. Dann hilft nur der 8-stellige Notfall-Code.
+  - Triviale PINs wie 1111 oder 1234 sind nicht erlaubt, und die Freigabe-PIN muss sich von der Eltern-PIN unterscheiden.
+
+**Grenzen:** Abgesicherten Modus, Werksreset und Beenden per ADB kann eine App ohne Geräteeigentümer-Rechte nicht verhindern. Lücken im Schutz erscheinen danach im Protokoll.
+
+## Installation
+
+Voraussetzung ist Android 12 oder neuer.
+
+1. Die Debug-APK aus dem letzten erfolgreichen [CI-Lauf](https://github.com/paulhoehne2006-a11y/InternetFreiheit/actions/workflows/ci.yml) herunterladen (Artefakt `internet-freiheit-debug-apk`, GitHub-Login nötig) oder selbst bauen, siehe unten.
+2. Auf dem Gerät des Kindes installieren und öffnen.
+3. Der Einrichtungs-Assistent führt durch die Schritte:
+   - Eltern-PIN und Notfall-Code festlegen
+   - **Erforderlich:** Bedienungshilfe, Zugriff auf Nutzungsdaten, Einblenden über anderen Apps
+   - **Empfohlen:** Benachrichtigungen, Akku-Optimierung aus, VPN, Geräteadministrator
+4. Danach im Eltern-Bereich festlegen, welche Apps wann erlaubt sind.
+
+Übersprungene Schritte lassen sich jederzeit im Tab „Schutz“ nachholen.
+
+## Datenschutz
+
+- Regeln, Protokoll und Einstellungen liegen nur auf dem Gerät: Room-Datenbank und ein verschlüsselter DataStore (Android Keystore, AES-GCM, PINs mit PBKDF2).
+- Der VPN läuft lokal und dient nur zum Sperren. Er leitet keinen Verkehr über fremde Server.
+- Die App spricht nur mit dem Internet, wenn die Fernsteuerung eingeschaltet ist, und dann nur mit dem gewählten `ntfy`-Server.
+- In Release-Builds sind PIN- und Sperrbildschirme vor Screenshots geschützt.
 
 ## Aufbau
 
 Ein Modul `androidApp` mit Kotlin, Jetpack Compose, Hilt, Room und DataStore.
 
-- **Paket-IDs:** Release nutzt `de.internetfreiheit.app`, Debug nutzt `de.internetfreiheit.app.debug` (`applicationIdSuffix = ".debug"`), sodass Debug- und Release-Builds parallel installierbar sind. Der interne Kotlin-/Room-`namespace` bleibt stabil bei `com.example.internet_freiheit`.
-
 | Paket | Inhalt |
 |---|---|
-| `domain` | Reine Regel-Logik ohne Android (`engine`, `model`, `usecase`), vollständig unit-getestet |
-| `data` | Room-Datenbank, verschlüsselter DataStore (Keystore, AES-GCM, PBKDF2 für PINs), Repositories |
+| `domain` | Regel-Logik ohne Android-Abhängigkeiten (`engine`, `model`, `usecase`), vollständig unit-getestet |
+| `data` | Room-Datenbank, verschlüsselter DataStore, Repositories |
 | `service` | Bedienungshilfe-Wächter, Sperr-Overlay, VPN, Vordergrund-Dienst, Watchdog, Fernsteuerung |
 | `ui` | Compose-Oberflächen für Kind, Eltern, Einrichtung und Sperrbildschirm |
+
+Release nutzt die Paket-ID `de.internetfreiheit.app`, Debug `de.internetfreiheit.app.debug`, sodass beide parallel installierbar sind. Der interne `namespace` bleibt `com.example.internet_freiheit`.
 
 ## Bauen und testen
 
 ```bash
-./gradlew :androidApp:assembleDebug
+./gradlew :androidApp:assembleDebug              # Debug-APK
+./gradlew :androidApp:testDebugUnitTest          # Unit-Tests
+./gradlew :androidApp:lintDebug                  # Lint
+./gradlew :androidApp:connectedDebugAndroidTest  # Gerätetests (Emulator oder Handy)
+./gradlew :androidApp:assembleRelease            # Release-APK
 ```
 
-```bash
-./gradlew :androidApp:testDebugUnitTest
-```
+- **Unit-Tests** prüfen Regel-Logik (inklusive Ferienmodus und Kategorie-Budgets), Zeitfenster, Pausen, Belohnungen, Uhrzeit-Schutz, Erkennung geschützter Einstellungen, PIN-Sperre, TOTP-Replay-Schutz, Einrichtungsablauf und den Fernsteuerungs-Codec.
+- **Gerätetests** prüfen alle Datenbank-Migrationen (Schema 1 → 5), das Belohnungskonto mit echter Datenbank und Compose-UI-Guards.
+- **CI** (`.github/workflows/ci.yml`) läuft bei jedem Push auf `main` und bei Pull Requests mit JDK 21: Unit-Tests, Lint, Debug- und Release-Build und Kompilierung der Gerätetests. Debug- und Release-APK werden als Artefakte hochgeladen. Direkt installierbar ist nur die Debug-APK, die Release-APK ist in der CI unsigniert.
 
-```bash
-./gradlew :androidApp:lintDebug
-```
-
-```bash
-./gradlew :androidApp:connectedDebugAndroidTest
-```
-
-```bash
-./gradlew :androidApp:assembleRelease
-```
-
-- Die **Unit-Tests** prüfen Regel-Logik (inkl. Ferienmodus und Kategorie-Tagesbudgets), Zeitfenster, Pausen, Belohnungen, Uhrzeit-Schutz, Settings-Guard-Erkennung, PIN-Sperre/TOTP-Replay-Schutz, Einrichtungsablauf und Fernsteuerungs-Codec.
-- Die **Gerätetests** (Emulator oder Handy) prüfen alle Datenbank-Migrationen (Schema 1 → 5), das Belohnungskonto mit echter Datenbank sowie Compose-UI-Guards.
-- **CI-Workflow & APK-Download:** `.github/workflows/ci.yml` führt bei jedem Push auf `main` und bei Pull Requests automatisch Unit-Tests, `lintDebug`, Debug- und Release-Build sowie die Kompilierung der Android-Tests mit JDK 21 aus und lädt die gebaute Debug- und Release-APK als GitHub-Actions-Artefakte (`internet-freiheit-debug-apk`, `internet-freiheit-release-apk`) hoch. Direkt aufs Handy installierbar ist nur die Debug-APK; die Release-APK ist in der CI unsigniert (siehe Release-Signing).
+Debug-Builds erlauben Screenshots (`res/values/bools.xml` → `secure_windows`), damit Tests und Doku einfacher sind.
 
 ### Release-Signing
 
-Release-Builds werden mit R8 verkleinert (inkl. Log-Stripping). Ohne Signing-Konfiguration baut `:androidApp:assembleRelease` sauber unsigniert (z. B. in CI oder lokal zum Prüfen).
+Release-Builds werden mit R8 verkleinert (inklusive Log-Stripping). Ohne Signing-Konfiguration baut `assembleRelease` unsigniert.
 
-Für eine signierte Release-APK können die Zugangsdaten entweder in einer nicht eingecheckten Datei `keystore.properties` im Projekt-Root hinterlegt werden:
+Für eine signierte Release-APK die Zugangsdaten in eine nicht eingecheckte Datei `keystore.properties` im Projekt-Root legen:
 
 ```properties
 storeFile=pfad/zum/release.keystore
@@ -89,12 +108,4 @@ keyAlias=...
 keyPassword=...
 ```
 
-oder alternativ über Umgebungsvariablen bereitgestellt werden:
-
-- `RELEASE_STORE_FILE`
-- `RELEASE_STORE_PASSWORD`
-- `RELEASE_KEY_ALIAS`
-- `RELEASE_KEY_PASSWORD`
-
-Debug-Builds erlauben Screenshots für Tests (`res/values/bools.xml` → `secure_windows`).
-In Release-Builds sind PIN- und Sperrbildschirme vor Screenshots geschützt.
+oder als Umgebungsvariablen setzen: `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.
