@@ -340,6 +340,26 @@ class DomainInvariantsAndWeeklyReportTest {
             ),
         )
 
+        // Installed, but without a launcher entry: the home screen and this app itself.
+        val installedNotLaunchable = listOf(
+            InstalledApp(
+                packageName = "com.google.android.apps.nexuslauncher",
+                label = "Pixel Launcher",
+                isSystemApp = true,
+                inferredCategory = AppCategory.SYSTEM,
+                isEssential = true,
+                isDefaultWhitelisted = true,
+            ),
+            InstalledApp(
+                packageName = "de.internetfreiheit.app",
+                label = "InternetFreiheit",
+                isSystemApp = false,
+                inferredCategory = AppCategory.OTHER,
+                isEssential = false,
+                isDefaultWhitelisted = false,
+            ),
+        )
+
         val usageRepo = object : UsageRepository {
             override fun hasUsageAccess(): Boolean = true
             override suspend fun usageTodayMillis(): Map<String, Long> = emptyMap()
@@ -349,6 +369,9 @@ class DomainInvariantsAndWeeklyReportTest {
                 "com.example.uninstalled" to 45 * minute,
                 // Essential app must be excluded.
                 "com.android.phone" to 20 * minute,
+                // Home screen and this app are no screen time the child chose: excluded like in the dashboard.
+                "com.google.android.apps.nexuslauncher" to 300 * minute,
+                "de.internetfreiheit.app" to 25 * minute,
             )
             override suspend fun currentForegroundPackage(): String? = null
         }
@@ -356,7 +379,7 @@ class DomainInvariantsAndWeeklyReportTest {
         val installedAppRepo = object : InstalledAppRepository {
             override suspend fun getLaunchableApps(forceRefresh: Boolean): List<InstalledApp> = launchableApps
             override suspend fun getApp(packageName: String): InstalledApp? =
-                launchableApps.firstOrNull { it.packageName == packageName }
+                (launchableApps + installedNotLaunchable).firstOrNull { it.packageName == packageName }
         }
 
         val taskRepo = object : TaskRepository {

@@ -14,10 +14,10 @@ interface RemoteControlRepository {
     suspend fun enable(): RemoteConfig = enable(RemoteControlPolicy.SERVER)
 
     /** Creates a new topic and secret on [serverUrl]; an earlier pairing stops working. */
-    suspend fun enable(serverUrl: String): RemoteConfig = enable()
+    suspend fun enable(serverUrl: String): RemoteConfig
 
     /** Updates the HTTPS ntfy server URL of an active pairing; returns null if invalid or disabled. */
-    suspend fun updateServerUrl(serverUrl: String): RemoteConfig? = null
+    suspend fun updateServerUrl(serverUrl: String): RemoteConfig?
 
     suspend fun disable()
 

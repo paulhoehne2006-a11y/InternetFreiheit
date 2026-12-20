@@ -34,6 +34,7 @@ import com.example.internet_freiheit.ui.components.ConfirmDialog
 import com.example.internet_freiheit.ui.components.SectionCard
 import com.example.internet_freiheit.ui.components.StatusBadge
 import com.example.internet_freiheit.ui.theme.InternetFreiheitThemeExtras
+import com.example.internet_freiheit.ui.common.reportsUserActivity
 
 private enum class ReleaseSwitchTarget { PIN, AUTHENTICATOR }
 
@@ -146,6 +147,7 @@ internal fun ReleasePinDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         icon = { Icon(Icons.Outlined.LockOpen, contentDescription = null) },
         title = { Text(stringResource(R.string.release_pin_title)) },
         text = {

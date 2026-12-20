@@ -6,9 +6,11 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
@@ -24,6 +26,8 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.example.internet_freiheit.ui.common.ObscuredTouchHint
+import com.example.internet_freiheit.ui.common.isObscuredPress
 
 /**
  * Full-screen window that hosts Compose content outside of an activity. Used with
@@ -101,6 +105,16 @@ class OverlayWindowHost(
     @SuppressLint("ViewConstructor")
     private class BackInterceptingLayout(context: Context, private val onBack: () -> Unit) : FrameLayout(context) {
         private var backCallback: Any? = null
+        private val obscuredTouchHint = ObscuredTouchHint()
+
+        /** Touches through another app's window are dropped (tapjacking defense); say why instead of seeming frozen. */
+        override fun onFilterTouchEventForSecurity(event: MotionEvent): Boolean {
+            val accepted = super.onFilterTouchEventForSecurity(event)
+            if (!accepted && event.isObscuredPress() && obscuredTouchHint.shouldShow(SystemClock.elapsedRealtime())) {
+                obscuredTouchHint.show(context, R.string.obscured_touch_hint_overlay)
+            }
+            return accepted
+        }
 
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
             if (event.keyCode == KeyEvent.KEYCODE_BACK) {

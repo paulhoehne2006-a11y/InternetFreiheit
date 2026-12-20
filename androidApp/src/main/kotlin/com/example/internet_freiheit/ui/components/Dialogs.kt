@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.model.TimeWindow
+import com.example.internet_freiheit.ui.common.reportsUserActivity
 
 /**
  * Two-step picker for a daily window: first start, then end time. [validate] returns an error text
@@ -59,6 +60,7 @@ fun TimeWindowDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         title = {
             Text(
                 text = stringResource(if (pickingEnd) R.string.time_window_pick_end else R.string.time_window_pick_start),
@@ -131,6 +133,7 @@ fun DurationDialog(
     val safeIndex = if (options.isEmpty()) 0 else selectedIndex.coerceIn(0, options.lastIndex)
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         title = { Text(title, modifier = Modifier.semantics { heading() }) },
         text = {
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -179,6 +182,7 @@ fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         title = { Text(title, modifier = Modifier.semantics { heading() }) },
         text = { Text(text) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },

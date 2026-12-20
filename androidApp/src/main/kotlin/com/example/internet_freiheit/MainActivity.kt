@@ -1,18 +1,23 @@
 package com.example.internet_freiheit
 
-import com.example.internet_freiheit.R
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.internet_freiheit.domain.repository.ParentSessionRepository
+import com.example.internet_freiheit.domain.time.ClockSource
+import com.example.internet_freiheit.ui.common.LocalUserActivityReporter
+import com.example.internet_freiheit.ui.common.ObscuredTouchHint
+import com.example.internet_freiheit.ui.common.ParentAreaAutoLock
+import com.example.internet_freiheit.ui.common.UserActivityAccessibilityDelegate
+import com.example.internet_freiheit.ui.common.isObscuredPress
 import com.example.internet_freiheit.ui.navigation.InternetFreiheitNavHost
 import com.example.internet_freiheit.ui.theme.InternetFreiheitTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -25,91 +30,75 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var session: ParentSessionRepository
 
-    private var isShowingRecoveryCode = false
-    private val inactivityHandler = Handler(Looper.getMainLooper())
-    private val inactivityLockRunnable = Runnable {
-        if (!session.isUnlocked.value) return@Runnable
-        if (!isShowingRecoveryCode) {
-            // Uses onAppLeft() so active allowLeavingApp grace windows are respected; otherwise locks immediately.
-            session.onAppLeft()
-        }
-        if (session.isUnlocked.value) {
-            scheduleInactivityLock()
-        }
-    }
+    @Inject
+    lateinit var clock: ClockSource
+
+    private lateinit var autoLock: ParentAreaAutoLock
+    private val obscuredTouchHint = ObscuredTouchHint()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Reject touch input while another window obscures ours (tapjacking defense).
-        window.decorView.filterTouchesWhenObscured = true
+        autoLock = ParentAreaAutoLock(session, lifecycleScope, clock)
         // PIN, recovery code and parent settings must never appear in screenshots or the recents preview
         // (debug builds excepted, see R.bool.secure_windows).
         if (resources.getBoolean(R.bool.secure_windows)) {
             window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         }
+        // TalkBack and Switch Access act through accessibility actions, which bypass the touch callbacks.
+        window.decorView.accessibilityDelegate = UserActivityAccessibilityDelegate(autoLock::onUserActivity)
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 session.isUnlocked.collect { unlocked ->
-                    if (unlocked) scheduleInactivityLock() else cancelInactivityLock()
+                    autoLock.onUnlockedChanged(unlocked)
+                    // Tapjacking defense where it protects something: the open parent area. The child's
+                    // screens stay usable with a blue-light filter or similar overlay.
+                    window.decorView.filterTouchesWhenObscured = unlocked
                 }
             }
         }
 
         setContent {
             InternetFreiheitTheme {
-                InternetFreiheitNavHost(
-                    onRecoveryCodeVisibleChanged = { visible ->
-                        isShowingRecoveryCode = visible
-                        if (!visible && session.isUnlocked.value) {
-                            scheduleInactivityLock()
-                        }
-                    },
-                )
+                CompositionLocalProvider(LocalUserActivityReporter provides autoLock::onUserActivity) {
+                    InternetFreiheitNavHost(
+                        onRecoveryCodeVisibleChanged = { visible -> autoLock.recoveryCodeVisible = visible },
+                    )
+                }
             }
         }
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
-        if (session.isUnlocked.value) {
-            scheduleInactivityLock()
-        }
-        return super.dispatchTouchEvent(ev)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        // In split-screen / multi-window mode, losing focus does not trigger onStop; lock immediately.
-        if (isInMultiWindowMode && !isChangingConfigurations && !isShowingRecoveryCode) {
-            session.onAppLeft()
-        }
+    override fun onStart() {
+        super.onStart()
+        autoLock.onVisible()
     }
 
     override fun onStop() {
         super.onStop()
-        cancelInactivityLock()
         // Leaving the app closes the parent area, unless the parent opened a system screen from it
         // or briefly switched apps to save the one-time recovery code.
-        if (!isChangingConfigurations && !isShowingRecoveryCode) session.onAppLeft()
+        autoLock.onHidden(isChangingConfigurations)
     }
 
-    override fun onDestroy() {
-        cancelInactivityLock()
-        super.onDestroy()
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        autoLock.onUserActivity()
     }
 
-    private fun scheduleInactivityLock() {
-        cancelInactivityLock()
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        inactivityHandler.postDelayed(inactivityLockRunnable, INACTIVITY_TIMEOUT_MILLIS)
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        autoLock.onTopResumedChanged(isTopResumedActivity, isInMultiWindowMode, isChangingConfigurations)
     }
 
-    private fun cancelInactivityLock() {
-        inactivityHandler.removeCallbacks(inactivityLockRunnable)
-    }
-
-    private companion object {
-        const val INACTIVITY_TIMEOUT_MILLIS = 3 * 60_000L
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (window.decorView.filterTouchesWhenObscured &&
+            ev.isObscuredPress() &&
+            obscuredTouchHint.shouldShow(SystemClock.elapsedRealtime())
+        ) {
+            obscuredTouchHint.show(this)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 }

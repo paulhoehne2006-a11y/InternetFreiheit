@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.UnrecoverableEntryException
 import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -62,6 +63,9 @@ class KeystoreCipher @Inject constructor() {
         } catch (e: KeyPermanentlyInvalidatedException) {
             recreateHmacKey(alias)
         } catch (e: UnrecoverableKeyException) {
+            recreateHmacKey(alias)
+        } catch (e: UnrecoverableEntryException) {
+            // KeyStore.getEntry reports an unusable key with this type rather than UnrecoverableKeyException.
             recreateHmacKey(alias)
         }
         val mac = Mac.getInstance(HMAC_ALGORITHM)

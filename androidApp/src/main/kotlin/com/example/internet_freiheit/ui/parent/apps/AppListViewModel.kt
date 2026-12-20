@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.internet_freiheit.R
+import com.example.internet_freiheit.di.DefaultDispatcher
 import com.example.internet_freiheit.domain.engine.DefaultRules
 import com.example.internet_freiheit.domain.model.AccessMode
 import com.example.internet_freiheit.domain.model.AppCategory
@@ -18,7 +19,7 @@ import com.example.internet_freiheit.ui.common.UiMessageQueue
 import com.example.internet_freiheit.ui.common.WhileUiSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -70,6 +71,8 @@ class AppListViewModel @Inject constructor(
     private val usageRepository: UsageRepository,
     private val enforcement: EnforcementController,
     private val clock: ClockSource,
+    /** Filtering and sorting hundreds of apps stays off the main thread; injected so tests control it. */
+    @param:DefaultDispatcher private val computeDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     val messages = UiMessageQueue()
@@ -151,7 +154,7 @@ class AppListViewModel @Inject constructor(
             }
             ComputedList(isLoading = false, loadFailed = false, items = sorted)
         }
-    }.flowOn(Dispatchers.Default)
+    }.flowOn(computeDispatcher)
 
     val uiState: StateFlow<AppListUiState> = combine(
         computedList,

@@ -218,6 +218,7 @@ private fun TamperEventType.severity(): TamperSeverity = when (this) {
     TamperEventType.PROTECTED_DATA_RESET,
     TamperEventType.PIN_DISABLED,
     TamperEventType.UNGUARDED_BOOT_DETECTED,
+    TamperEventType.GUARD_STATE_RESET,
     -> TamperSeverity.INCIDENT
 }
 
@@ -243,6 +244,7 @@ private fun TamperEventType.labelRes(): Int = when (this) {
     TamperEventType.PROTECTED_DATA_RESET -> R.string.tamper_protected_data_reset
     TamperEventType.PIN_DISABLED -> R.string.tamper_pin_disabled
     TamperEventType.UNGUARDED_BOOT_DETECTED -> R.string.tamper_unguarded_boot_detected
+    TamperEventType.GUARD_STATE_RESET -> R.string.tamper_guard_state_reset
 }
 
 private fun TamperEventType.icon(): ImageVector = when (this) {
@@ -262,5 +264,6 @@ private fun TamperEventType.icon(): ImageVector = when (this) {
     TamperEventType.REMOTE_COMMAND_REJECTED,
     TamperEventType.PROTECTED_DATA_RESET,
     TamperEventType.UNGUARDED_BOOT_DETECTED,
+    TamperEventType.GUARD_STATE_RESET,
     -> Icons.Outlined.WarningAmber
 }

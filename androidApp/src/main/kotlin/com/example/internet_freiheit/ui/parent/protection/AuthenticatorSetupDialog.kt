@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.internet_freiheit.R
 import com.example.internet_freiheit.domain.security.PinPolicy
+import com.example.internet_freiheit.ui.common.reportsUserActivity
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -83,6 +84,7 @@ internal fun AuthenticatorSetupDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.reportsUserActivity(),
         icon = { Icon(Icons.Outlined.QrCode2, contentDescription = null) },
         title = { Text(stringResource(R.string.authenticator_setup_title)) },
         text = {

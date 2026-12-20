@@ -578,6 +578,7 @@ Schlüssel: %2$s</string>
 
     <!-- Reset of unreadable protection data -->
     <string name="tamper_protected_data_reset">Schutzdaten waren unlesbar und wurden zurückgesetzt</string>
+    <string name="tamper_guard_state_reset">Interne Wächterdaten (Uhrzeit-Referenz, Neustarts) wurden außerhalb der App verändert und zurückgesetzt</string>
     <string name="setup_data_reset_notice">Die gespeicherte Eltern-PIN und die Schutzeinstellungen konnten nicht gelesen werden und wurden zurückgesetzt. Bitte richte alles neu ein. Im Protokoll ist das vermerkt.</string>
 
     <!-- Parent area feedback -->
@@ -695,4 +696,7 @@ Schlüssel: %2$s</string>
     <string name="remote_server_change_title">Server wechseln?</string>
     <string name="remote_server_change_confirm">Der Kurzbefehl auf dem iPhone nutzt noch den alten Server. Danach musst du ihn mit der neuen Adresse neu einrichten.</string>
     <string name="remote_server_reset">Standard (ntfy.sh)</string>
+    <!-- Tapjacking defense -->
+    <string name="obscured_touch_hint">Eine andere App liegt über dem Bildschirm (z. B. ein Blaulichtfilter). Zum Schutz reagiert der Elternbereich dann nicht auf Tipps – bitte diese App kurz pausieren.</string>
+    <string name="obscured_touch_hint_overlay">Eine andere App liegt über dem Sperrbildschirm (z. B. ein Blaulichtfilter). Zum Schutz reagiert er dann nicht auf Tipps – bitte diese App kurz pausieren.</string>
 </resources>

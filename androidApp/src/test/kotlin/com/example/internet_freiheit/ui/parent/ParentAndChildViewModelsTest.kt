@@ -89,18 +89,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -597,14 +595,16 @@ class ParentAndChildViewModelsTest {
             usageRepository = usageRepo,
             enforcement = enforcement,
             clock = clock,
+            computeDispatcher = mainDispatcherRule.dispatcher,
         )
 
-        suspend fun awaitState(predicate: (AppListUiState) -> Boolean): AppListUiState =
-            withContext(Dispatchers.Default) {
-                withTimeout(5_000L) {
-                    vm.uiState.first(predicate)
-                }
-            }
+        // Everything runs on the test scheduler: no real threads, no waiting in real time.
+        fun awaitState(predicate: (AppListUiState) -> Boolean): AppListUiState {
+            advanceUntilIdle()
+            val state = vm.uiState.value
+            assertTrue("unexpected state: $state", predicate(state))
+            return state
+        }
 
         backgroundScope.launch { vm.uiState.collect {} }
         vm.refresh(forceRefresh = true)
